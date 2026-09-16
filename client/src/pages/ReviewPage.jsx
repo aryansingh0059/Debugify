@@ -1,9 +1,14 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React from 'react';
+import { motion } from 'framer-motion';
 import Editor from '../components/Editor';
 import ReviewPanel from '../components/ReviewPanel';
 import { useCodeReview } from '../hooks/useCodeReview';
 
+/**
+ * ReviewPage — Technical Minimalist AI Debugging Workspace.
+ * Implements high-contrast 2-panel layout, technical toolbar, Monaco editor,
+ * solid Forest Green review button, and structured AI results panel.
+ */
 const ReviewPage = ({ 
   code, 
   setCode, 
@@ -12,136 +17,274 @@ const ReviewPage = ({
   onBackToLanding 
 }) => {
   const { review, loading, error, submitReview } = useCodeReview();
+  const [lastAnalyzedCode, setLastAnalyzedCode] = React.useState('');
+  const [lastAnalyzedLanguage, setLastAnalyzedLanguage] = React.useState('');
+  const isManualLanguageSelectionRef = React.useRef(false);
+
+  // Automatic language detection from code signature (unless manually overridden by user)
+  React.useEffect(() => {
+    if (!code || isManualLanguageSelectionRef.current) return;
+
+    if (/#include|using namespace|std::|vector</i.test(code)) {
+      if (language !== 'cpp') setLanguage('cpp');
+    } else if (/def\s+\w+\(|import\s+\w+|print\(/i.test(code)) {
+      if (language !== 'python') setLanguage('python');
+    } else if (/public class\s+\w+|System\.out\.println/i.test(code)) {
+      if (language !== 'java') setLanguage('java');
+    } else if (/interface\s+\w+|type\s+\w+\s*=/i.test(code)) {
+      if (language !== 'typescript') setLanguage('typescript');
+    } else if (/const\s+\w+|let\s+\w+|function\s+\w+|console\.log/i.test(code)) {
+      if (language !== 'javascript') setLanguage('javascript');
+    }
+  }, [code]);
+
+  const handleLanguageChange = (e) => {
+    isManualLanguageSelectionRef.current = true;
+    setLanguage(e.target.value);
+  };
+
+  const isStale = Boolean(
+    review && (code !== lastAnalyzedCode || language !== lastAnalyzedLanguage)
+  );
 
   const handleReviewClick = () => {
-    submitReview(code, language);
+    if (code && code.trim().length >= 10) {
+      setLastAnalyzedCode(code);
+      setLastAnalyzedLanguage(language);
+      const reqId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2);
+      submitReview(code, language, reqId);
+    }
+  };
+
+  const languageOptions = [
+    ['javascript', 'JavaScript'],
+    ['typescript', 'TypeScript'],
+    ['python', 'Python'],
+    ['java', 'Java'],
+    ['cpp', 'C++'],
+    ['c', 'C'],
+    ['react', 'React JSX'],
+    ['nodejs', 'Node.js'],
+    ['go', 'Go'],
+    ['rust', 'Rust'],
+    ['php', 'PHP'],
+    ['html', 'HTML'],
+    ['css', 'CSS'],
+    ['sql', 'SQL'],
+    ['bash', 'Bash'],
+  ];
+
+  const handleApplyFix = (finding) => {
+    if (!finding) return false;
+
+    let searchText = finding.searchText || finding.patch?.searchText;
+    let replaceText = finding.replaceText ?? finding.patch?.replaceText ?? finding.fix;
+    let line = finding.line;
+    let originalLine = finding.originalLine;
+    let fixedLine = finding.fixedLine;
+
+    if (typeof finding === 'string') {
+      searchText = finding;
+      replaceText = finding;
+    }
+
+    // Check if the fix can be applied to current code
+    const lines = (code || '').split('\n');
+    let canApply = false;
+
+    if (typeof line === 'number' && line > 0 && line - 1 < lines.length) {
+      const targetLine = lines[line - 1];
+      if (searchText && targetLine.includes(searchText)) {
+        canApply = true;
+      } else if (originalLine && fixedLine && targetLine.trim() === originalLine.trim()) {
+        canApply = true;
+      }
+    }
+
+    if (!canApply && searchText && code && code.includes(searchText)) {
+      canApply = true;
+    }
+
+    if (!canApply) {
+      return false;
+    }
+
+    // Execute safe functional setCode update
+    setCode((currentCode) => {
+      if (!currentCode) return currentCode;
+
+      const currentLines = currentCode.split('\n');
+      if (typeof line === 'number' && line > 0 && line - 1 < currentLines.length) {
+        const lineIdx = line - 1;
+        const targetLine = currentLines[lineIdx];
+
+        if (searchText && targetLine.includes(searchText)) {
+          currentLines[lineIdx] = targetLine.replace(searchText, replaceText);
+          return currentLines.join('\n');
+        }
+
+        if (originalLine && fixedLine && targetLine.trim() === originalLine.trim()) {
+          currentLines[lineIdx] = fixedLine;
+          return currentLines.join('\n');
+        }
+      }
+
+      if (searchText && currentCode.includes(searchText)) {
+        return currentCode.replace(searchText, replaceText);
+      }
+
+      return currentCode;
+    });
+
+    return true;
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-80px)] text-white overflow-hidden relative">
-      <style>{`
-        ::-webkit-scrollbar { width: 5px; height: 5px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { 
-          background: rgba(99, 102, 241, 0.2); 
-          border-radius: 10px; 
-          border: 1px solid rgba(255,255,255,0.05);
-        }
-        ::-webkit-scrollbar-thumb:hover { background: rgba(99, 102, 241, 0.4); }
-      `}</style>
-
-
-      {/* Main Content: Split Layout */}
-      <motion.main 
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-        className="flex flex-1 overflow-hidden relative z-10 p-6 gap-6"
-      >
+    <div className="min-h-[calc(100vh-72px)] bg-paper p-4 md:p-6 text-grid flex flex-col justify-between">
+      {/* Main Split Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 flex-1 mb-6">
         
-        {/* Left Section: Editor */}
-        <div className="flex flex-col w-1/2 h-full gap-4">
-          <div className="flex-1 overflow-hidden rounded-2xl border border-white/10 shadow-2xl bg-white/[0.04] backdrop-blur-2xl relative group">
-            <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
+        {/* ─── LEFT PANEL: SOURCE CODE ─── */}
+        <div className="flex flex-col h-full space-y-3">
+          {/* Section Header */}
+          <div className="flex items-center justify-between px-1">
+            <span className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B]">
+              01 / SOURCE CODE
+            </span>
+            <span className="font-mono text-2xs tracking-widest text-[#5A5A57]">
+              INPUT EDITOR
+            </span>
+          </div>
 
-            {/* Editor Toolbar: Language Dropdown + AI Status */}
-            <div className="flex items-center justify-end gap-3 px-4 py-2.5 border-b border-white/5 bg-black/20">
-              {/* Language Dropdown */}
-              <div className="relative">
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="appearance-none bg-white/5 border border-white/10 text-white/80 text-xs font-semibold rounded-lg pl-3 pr-7 py-1.5 cursor-pointer hover:bg-white/10 hover:border-indigo-500/40 transition-all outline-none focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/30"
-                  style={{ backgroundImage: 'none' }}
-                >
-                  {[
-                    ['javascript', 'JavaScript'],
-                    ['typescript', 'TypeScript'],
-                    ['python', 'Python'],
-                    ['java', 'Java'],
-                    ['cpp', 'C++'],
-                    ['csharp', 'C#'],
-                    ['go', 'Go'],
-                    ['rust', 'Rust'],
-                    ['php', 'PHP'],
-                    ['ruby', 'Ruby'],
-                    ['swift', 'Swift'],
-                    ['kotlin', 'Kotlin'],
-                    ['html', 'HTML'],
-                    ['css', 'CSS'],
-                    ['sql', 'SQL'],
-                    ['bash', 'Bash'],
-                  ].map(([val, label]) => (
-                    <option key={val} value={val} style={{ background: '#0d0f1e', color: '#fff' }}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-white/30 text-[9px] pointer-events-none">▼</span>
+          {/* Editor Container with Technical Toolbar */}
+          <div className="flex-1 flex flex-col border border-[#3A3A38]/30 bg-[#161A18] overflow-hidden min-h-[500px]">
+            
+            {/* Editor Toolbar */}
+            <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-[#111512] border-b border-[#3A3A38]/30 gap-3">
+              
+              {/* Left Side: Editor Brand & Active File */}
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-2xs font-bold tracking-widest text-[#9AA39C]">
+                  DEBUGIFY EDITOR
+                </span>
+                <div className="h-3 w-px bg-[#3A3A38]/40" />
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 bg-[#247A52] rounded-none status-pulse" />
+                  <span className="font-mono text-2xs tracking-wider text-[#E8EDE9]">
+                    main.js
+                  </span>
+                </div>
               </div>
 
-              {/* AI Online Badge */}
-              <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span className="text-[10px] font-semibold text-emerald-400 tracking-wide">AI Online</span>
+              {/* Right Side: Language Selector Dropdown + AI Online Status */}
+              <div className="flex items-center gap-3 ml-auto">
+                {/* Language Selector Dropdown */}
+                <div className="relative">
+                  <select
+                    value={language || 'javascript'}
+                    onChange={handleLanguageChange}
+                    className="appearance-none bg-white text-[#1A3C2B] font-mono text-xs font-bold border border-[#3A3A38]/30 px-3 py-1 pr-7 outline-none focus:border-[#1A3C2B] cursor-pointer rounded-none"
+                    style={{ borderRadius: 0 }}
+                  >
+                    {languageOptions.map(([val, label]) => (
+                      <option key={val} value={val} style={{ background: '#FFFFFF', color: '#1A3C2B' }}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#1A3C2B] text-[10px] pointer-events-none font-bold">
+                    ▼
+                  </span>
+                </div>
+
+                {/* AI Online Status Indicator */}
+                <div className="flex items-center gap-2 px-2.5 py-1 border border-[#247A52]/30 bg-[#247A52]/10">
+                  <span className="w-2 h-2 bg-[#247A52] rounded-none status-pulse flex-shrink-0" />
+                  <span className="font-mono text-2xs font-bold tracking-widest text-[#247A52]">
+                    AI ONLINE
+                  </span>
+                </div>
               </div>
             </div>
 
-            <Editor
-              code={code}
-              setCode={setCode}
-              language={language}
-              bugs={review?.bugs || []}
-            />
+            {/* Code Editor Body */}
+            <div className="flex-1 relative min-h-[450px]">
+              <div className="absolute inset-0">
+                <Editor
+                  code={code}
+                  setCode={setCode}
+                  language={language}
+                  bugs={review?.bugs || []}
+                />
+              </div>
+            </div>
           </div>
 
-          <motion.button
-            whileHover={{ scale: 1.01, boxShadow: "0 0 32px rgba(99, 102, 241, 0.45)" }}
-            whileTap={{ scale: 0.98 }}
+          {/* Analyze Code Button */}
+          <button
             onClick={handleReviewClick}
-            disabled={loading || code.trim().length < 10}
-            className="w-full relative overflow-hidden group py-5 px-6 bg-gradient-to-r from-indigo-600 to-purple-600 disabled:from-gray-800 disabled:to-gray-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-2xl transition-all shadow-xl shadow-indigo-500/10"
+            disabled={loading || !code || code.trim().length < 10}
+            className={`w-full py-4 ${
+              isStale ? 'bg-[#A36A00] hover:bg-[#825500]' : 'bg-[#1A3C2B] hover:bg-[#2A5C40]'
+            } disabled:bg-[#1A3C2B]/50 disabled:cursor-not-allowed text-[#F7F7F5] font-mono text-xs font-bold tracking-widest uppercase transition-colors duration-150 flex items-center justify-center gap-2.5 border border-[#1A3C2B]`}
           >
-            <div className="absolute inset-0 bg-gradient-to-r from-white/0 via-white/10 to-white/0 -translate-x-full group-hover:animate-[shimmer_1.5s_infinite] pointer-events-none" />
             {loading ? (
-              <div className="flex items-center justify-center gap-3">
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                <span className="font-syne tracking-wide">Synthesizing Analysis...</span>
-              </div>
+              <>
+                <motion.span
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                  className="inline-block w-3.5 h-3.5 border border-[#F7F7F5]/40 border-t-[#F7F7F5]"
+                  style={{ borderRadius: '50%' }}
+                />
+                <span>ANALYZING SOURCE CODE...</span>
+              </>
+            ) : isStale ? (
+              <span>⚠️ CODE CHANGED — RUN ANALYSIS →</span>
             ) : (
-              <div className="flex items-center justify-center gap-3">
-                <span className="font-syne tracking-widest uppercase text-sm">Review My Code — ⚡</span>
-              </div>
+              <span>⚡ ANALYZE CODE →</span>
             )}
-          </motion.button>
+          </button>
         </div>
 
-        {/* Right Section: Results Panel */}
-        <div className="w-1/2 h-full rounded-2xl overflow-hidden border border-white/10 bg-white/[0.04] backdrop-blur-3xl shadow-2xl relative">
-          <div className="absolute inset-0 bg-gradient-to-tl from-purple-500/10 to-transparent pointer-events-none" />
-          <ReviewPanel
-            review={review}
-            loading={loading}
-            error={error}
-            onApplyFix={(fix) => setCode(fix)}
-          />
-        </div>
-      </motion.main>
+        {/* ─── RIGHT PANEL: AI ANALYSIS ─── */}
+        <div className="flex flex-col h-full space-y-3">
+          {/* Section Header */}
+          <div className="flex items-center justify-between px-1">
+            <span className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B]">
+              02 / AI ANALYSIS
+            </span>
+            <span className="font-mono text-2xs tracking-widest text-[#5A5A57]">
+              SYSTEM REVIEW
+            </span>
+          </div>
 
-      {/* Footer */}
-      <footer className="py-2.5 px-8 border-t border-white/5 bg-black/40 text-[10px] font-medium text-gray-500 flex justify-center uppercase tracking-[0.2em] relative z-10">
-        <span>© 2026 Debugify Ecosystem • Infinite Intelligence</span>
+          {/* AI Results Panel Body */}
+          <div className="flex-1 border border-[#3A3A38]/20 bg-white overflow-hidden min-h-[550px] relative">
+            <ReviewPanel
+              review={review}
+              loading={loading}
+              error={error}
+              isStale={isStale}
+              selectedLanguage={language}
+              onApplyFix={handleApplyFix}
+            />
+          </div>
+        </div>
+
+      </div>
+
+      {/* Technical Minimalist Footer */}
+      <footer className="pt-4 border-t border-[#3A3A38]/15 flex flex-col sm:flex-row justify-between items-center gap-2">
+        <span className="font-mono text-2xs tracking-widest text-[#5A5A57]">
+          © 2026 DEBUGIFY ECOSYSTEM • TECHNICAL AI ANALYSIS ENGINE
+        </span>
+        <button
+          onClick={onBackToLanding}
+          className="font-mono text-2xs tracking-widest text-[#5A5A57] hover:text-[#1A3C2B] transition-colors duration-150"
+        >
+          ← BACK TO LANDING PAGE
+        </button>
       </footer>
-
-      <style jsx="true">{`
-        @keyframes shimmer {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(100%); }
-        }
-      `}</style>
     </div>
   );
 };

@@ -78,32 +78,41 @@ router.post("/login", async (req, res) => {
 // @route   GET /api/auth/me
 router.get("/me", async (req, res) => {
   try {
-    const token = req.headers.authorization?.startsWith("Bearer")
-      ? req.headers.authorization.split(" ")[1]
+    const authHeader = req.headers.authorization;
+    const token = authHeader?.startsWith("Bearer ")
+      ? authHeader.split(" ")[1]
       : null;
 
     if (!token) {
-      return res.status(401).json({ message: "Not authorized, no token" });
+      return res.status(401).json({ success: false, message: "Not authorized, no token" });
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded.id);
+    const user = await User.findById(decoded.id).select("-password");
 
     if (user) {
-      res.json({
-        _id: user._id,
+      const safeUser = {
+        id: user._id.toString(),
+        _id: user._id.toString(),
         name: user.name,
         email: user.email,
-        mobile: user.mobile,
-        location: user.location,
-        avatar: user.avatar,
-        plan: user.plan,
+        mobile: user.mobile || "",
+        location: user.location || "",
+        avatar: user.avatar || "",
+        plan: user.plan || "Free Developer",
+      };
+
+      res.status(200).json({
+        success: true,
+        user: safeUser,
+        ...safeUser,
       });
     } else {
-      res.status(404).json({ message: "User not found" });
+      res.status(404).json({ success: false, message: "User not found" });
     }
   } catch (error) {
-    res.status(401).json({ message: "Not authorized, token failed" });
+    console.error("[Auth /me Error]:", error.message);
+    res.status(401).json({ success: false, message: "Not authorized, token invalid or expired" });
   }
 });
 

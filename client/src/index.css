@@ -2,12 +2,214 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ─── Design Tokens ───────────────────────────────────────────────────────── */
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  --color-paper:          #F7F7F5;
+  --color-forest:         #1A3C2B;
+  --color-forest-light:   #2A5C40;
+  --color-grid:           #3A3A38;
+  --color-coral:          #FF8C69;
+  --color-mint:           #9EFFBF;
+  --color-gold:           #F4D35E;
+  --color-dark-editor:    #111512;
+  --color-code-primary:   #E8EDE9;
+  --color-code-secondary: #9AA39C;
+
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--color-grid);
+}
+
+/* ─── Base Reset ──────────────────────────────────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
+  padding: 0;
   min-width: 320px;
   min-height: 100vh;
+  background-color: var(--color-paper);
+  color: var(--color-grid);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ─── Mosaic Background Pattern ──────────────────────────────────────────── */
+.mosaic-bg {
+  position: relative;
+}
+
+.mosaic-bg::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    /* Large grid */
+    linear-gradient(rgba(58,58,56,0.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(58,58,56,0.12) 1px, transparent 1px),
+    /* Fine grid */
+    linear-gradient(rgba(58,58,56,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(58,58,56,0.06) 1px, transparent 1px);
+  background-size:
+    120px 120px,
+    120px 120px,
+    30px 30px,
+    30px 30px;
+}
+
+/* ─── Scrollbar ───────────────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-paper);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(58,58,56,0.25);
+  border-radius: 0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(58,58,56,0.45);
+}
+
+/* ─── Typography Utilities ────────────────────────────────────────────────── */
+.font-grotesk { font-family: 'Space Grotesk', system-ui, sans-serif; }
+.font-mono    { font-family: 'JetBrains Mono', monospace; }
+.font-sans    { font-family: 'Inter', system-ui, sans-serif; }
+
+/* ─── Technical Label ─────────────────────────────────────────────────────── */
+.label-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* ─── Status Indicators ───────────────────────────────────────────────────── */
+.status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 0;
+}
+
+.status-dot.online  { background: var(--color-mint); }
+.status-dot.error   { background: var(--color-coral); }
+.status-dot.warning { background: var(--color-gold); }
+.status-dot.success { background: var(--color-mint); }
+
+/* ─── Code Editor Text ────────────────────────────────────────────────────── */
+.code-text {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--color-code-primary);
+}
+
+/* ─── Animated Status Pulse ───────────────────────────────────────────────── */
+@keyframes status-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+
+.status-pulse {
+  animation: status-pulse 2.5s ease-in-out infinite;
+}
+
+/* ─── Counter Animation ───────────────────────────────────────────────────── */
+@keyframes count-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.count-up {
+  animation: count-up 0.6s ease-out forwards;
+}
+
+/* ─── Technical Underline Hover ───────────────────────────────────────────── */
+.nav-link {
+  position: relative;
+  transition: color 150ms ease-out;
+}
+
+.nav-link::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 1px;
+  background: var(--color-forest);
+  transition: width 200ms ease-out;
+}
+
+.nav-link:hover::after,
+.nav-link.active::after {
+  width: 100%;
+}
+
+/* ─── AI Network Graph ────────────────────────────────────────────────────── */
+@keyframes slow-orbit {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.orbit-ring {
+  animation: slow-orbit 30s linear infinite;
+  transform-origin: center;
+}
+
+/* ─── Scanning Line Animation ─────────────────────────────────────────────── */
+@keyframes scan-line {
+  0%   { top: 0; opacity: 0.6; }
+  100% { top: 100%; opacity: 0; }
+}
+
+.scan-line {
+  animation: scan-line 2s ease-in-out infinite;
+}
+
+/* ─── Corner Markers ──────────────────────────────────────────────────────── */
+.corner-marker {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-color: var(--color-grid);
+  border-style: solid;
+  opacity: 0.4;
+}
+.corner-marker.tl { top: -1px; left: -1px; border-width: 1px 0 0 1px; }
+.corner-marker.tr { top: -1px; right: -1px; border-width: 1px 1px 0 0; }
+.corner-marker.bl { bottom: -1px; left: -1px; border-width: 0 0 1px 1px; }
+.corner-marker.br { bottom: -1px; right: -1px; border-width: 0 1px 1px 0; }
+
+/* ─── Syntax Colors ───────────────────────────────────────────────────────── */
+.syn-keyword  { color: #C084FC; }
+.syn-function { color: #60A5FA; }
+.syn-string   { color: var(--color-mint); }
+.syn-comment  { color: var(--color-code-secondary); font-style: italic; }
+.syn-number   { color: var(--color-gold); }
+.syn-error    { color: var(--color-coral); background: rgba(255,140,105,0.12); border-bottom: 1px solid var(--color-coral); }
+.syn-var      { color: var(--color-code-primary); }
+.syn-operator { color: var(--color-code-secondary); }
+
+/* ─── Responsive Utilities ────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .code-editor-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }

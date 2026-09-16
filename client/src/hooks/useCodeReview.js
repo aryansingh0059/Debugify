@@ -1,51 +1,59 @@
-import { useState } from 'react';
-import axios from 'axios';
+import { useState, useRef } from 'react';
+import api from '../api/axios';
 
 /**
- * Custom hook for handling code review submissions.
- * 
- * @returns {Object} { review, loading, error, submitReview }
+ * Custom hook for handling code review submissions with race-condition protection.
  */
 export const useCodeReview = () => {
   const [review, setReview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const activeRequestIdRef = useRef(null);
 
   /**
    * Submits code to the backend for AI review.
-   * 
-   * @param {string} code - Source code to analyze
-   * @param {string} language - Programming language context
    */
-  const submitReview = async (code, language) => {
-    // Reset state for new submission
+  const submitReview = async (code, language, requestId) => {
+    const currentReqId = requestId || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString());
+    activeRequestIdRef.current = currentReqId;
+
     setLoading(true);
     setError(null);
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      
-      const response = await axios.post(`${apiUrl}/api/review`, {
+      const response = await api.post('/api/review', {
         code,
-        language
+        language,
+        requestId: currentReqId,
       });
 
-      // Update state with review data from backend
-      setReview(response.data);
+      // Ignore response if a newer request was dispatched while this was in-flight
+      if (activeRequestIdRef.current === currentReqId) {
+        setReview(response.data);
+      }
     } catch (err) {
-      console.error('[CodeReview Hook Error]:', err);
-      
-      // Generic error message as per requirements
-      setError('Something went wrong. Please try again.');
+      if (activeRequestIdRef.current === currentReqId) {
+        console.error('[CodeReview Hook Error]:', err);
+        setError(err.response?.data?.error || 'Something went wrong during analysis. Please try again.');
+      }
     } finally {
-      setLoading(false);
+      if (activeRequestIdRef.current === currentReqId) {
+        setLoading(false);
+      }
     }
+  };
+
+  const clearReview = () => {
+    activeRequestIdRef.current = null;
+    setReview(null);
+    setError(null);
   };
 
   return {
     review,
     loading,
     error,
-    submitReview
+    submitReview,
+    clearReview,
   };
 };

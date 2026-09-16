@@ -2,7 +2,8 @@ import React, { useRef, useEffect } from "react";
 import Editor from "@monaco-editor/react";
 
 /**
- * Controlled Monaco Editor component for code input with bug highlighting.
+ * Technical Minimalist Code Editor Component.
+ * Embedded Monaco Editor with bug line markers and dark editor theme.
  */
 const CodeEditor = ({ code, setCode, language, bugs = [] }) => {
   const editorRef = useRef(null);
@@ -25,7 +26,7 @@ const CodeEditor = ({ code, setCode, language, bugs = [] }) => {
           startColumn: 1,
           endLineNumber: Number(bug.line),
           endColumn: 1000,
-          message: bug.issue,
+          message: bug.description || bug.issue || "Bug detected",
           severity: monacoRef.current.MarkerSeverity.Error,
         }));
 
@@ -37,29 +38,40 @@ const CodeEditor = ({ code, setCode, language, bugs = [] }) => {
     setCode(value || "");
   };
 
+  const defaultPlaceholder = `// Paste your code here...
+// Debugify will analyze bugs, security,
+// performance, and code quality.`;
+
   return (
-    <div className="h-full border border-white/10 rounded-2xl overflow-hidden shadow-2xl relative group bg-[#0d0f1a]">
+    <div className="h-full w-full bg-[#161A18] relative">
       <Editor
         height="100%"
         language={language || "javascript"}
         theme="vs-dark"
-        value={code}
+        value={code || defaultPlaceholder}
         onChange={handleEditorChange}
         onMount={handleEditorDidMount}
         options={{
-          fontSize: 14,
+          fontSize: 13,
           minimap: { enabled: false },
           wordWrap: "on",
           scrollBeyondLastLine: false,
           automaticLayout: true,
-          padding: { top: 20, bottom: 20 },
-          fontFamily: "'Fira Code', 'Monaco', monospace",
+          padding: { top: 16, bottom: 16 },
+          fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
           fontLigatures: true,
           cursorSmoothCaretAnimation: "on",
           smoothScrolling: true,
           renderLineHighlight: "all",
           lineNumbers: "on",
-          lineDecorationsWidth: 5,
+          lineDecorationsWidth: 10,
+          scrollbar: {
+            vertical: "visible",
+            horizontal: "auto",
+            verticalScrollbarSize: 8,
+            horizontalScrollbarSize: 8,
+            alwaysConsumeMouseWheel: true,
+          },
         }}
       />
     </div>

@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 
+/**
+ * AuthPage — Technical Minimalist Login/Register
+ * Matches new Debugify design system: paper, forest, JetBrains Mono
+ */
 const AuthPage = ({ onAuthSuccess, onBackToLanding }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [name, setName] = useState('');
@@ -20,25 +24,20 @@ const AuthPage = ({ onAuthSuccess, onBackToLanding }) => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
       const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
-      
       const payload = isLogin ? { email, password } : { name, email, password };
-      
       const response = await axios.post(`${apiUrl}${endpoint}`, payload);
 
       if (!isLogin) {
-        // Registration success → show message, then switch to Sign In tab
-        setSuccessMessage('🎉 Registration successful! Please sign in to continue.');
-        setName('');
-        setEmail('');
-        setPassword('');
-        setTimeout(() => {
-          setSuccessMessage('');
-          setIsLogin(true);
-        }, 2500);
+        setSuccessMessage('Registration successful. Please sign in to continue.');
+        setName(''); setEmail(''); setPassword('');
+        setTimeout(() => { setSuccessMessage(''); setIsLogin(true); }, 2500);
       } else if (response.data.token) {
-        // Login success → proceed into the app
-        localStorage.setItem('debugify_token', response.data.token);
-        onAuthSuccess(response.data);
+        const token = response.data.token;
+        const user = response.data.user || response.data;
+        localStorage.setItem('token', token);
+        localStorage.setItem('user', JSON.stringify(user));
+        localStorage.setItem('debugify_token', token);
+        onAuthSuccess(token, user);
       }
     } catch (err) {
       console.error('[Auth Error]:', err);
@@ -49,139 +48,169 @@ const AuthPage = ({ onAuthSuccess, onBackToLanding }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#050714] text-white flex items-center justify-center p-6 relative overflow-hidden font-sans">
-      {/* Background Glows */}
-      <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-indigo-500/10 blur-[120px] rounded-full" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-500/10 blur-[120px] rounded-full" />
-      
-      {/* Mesh Grid Background */}
-      <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{
-        backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)',
-        backgroundSize: '40px 40px'
-      }} />
+    <div className="min-h-screen flex items-center justify-center px-4 py-12">
+      <div className="w-full max-w-md relative z-10">
 
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-md relative z-10"
-      >
-        {/* Logo Section */}
-        <div className="flex flex-col items-center mb-8">
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={onBackToLanding}
-            className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm flex items-center justify-center text-xl mb-4 shadow-[0_0_30px_rgba(79,70,229,0.15)] hover:bg-white/10 transition-all"
-          >
-            ⚡
-          </motion.button>
-          <h2 className="text-3xl font-extrabold tracking-tight mb-2">
-            Debug<span className="text-indigo-400">ify</span>
-          </h2>
-          <p className="text-gray-400 text-sm">Elevate your code quality with AI</p>
+        {/* Logo */}
+        <div className="flex flex-col items-center mb-10">
+          <div className="w-10 h-10 bg-forest flex items-center justify-center mb-5">
+            <span className="font-mono text-paper font-bold text-sm">&lt;/&gt;</span>
+          </div>
+          <h1 className="font-grotesk font-bold text-grid text-2xl tracking-tight" style={{ letterSpacing: '-0.03em' }}>
+            DEBUGIFY
+          </h1>
+          <p className="font-mono text-2xs tracking-widest text-grid/35 mt-1.5">
+            AI-POWERED CODE REVIEW
+          </p>
         </div>
 
         {/* Auth Card */}
-        <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 shadow-2xl">
-          <div className="flex bg-black/20 p-1 rounded-xl mb-8">
-            <button
-              onClick={() => setIsLogin(true)}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${isLogin ? 'bg-indigo-600 text-white shadow-lg' : 'text-gray-400 hover:text-gray-200'}`}
-            >
-              Sign In
-            </button>
-            <button
-              onClick={() => setIsLogin(false)}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${!isLogin ? 'bg-indigo-600 text-white shadow-lg' : 'text-gray-400 hover:text-gray-200'}`}
-            >
-              Register
-            </button>
+        <div className="relative border border-grid/20 bg-paper">
+          {/* Corner markers */}
+          {['tl','tr','bl','br'].map(pos => (
+            <div key={pos} className={`corner-marker ${pos}`} />
+          ))}
+
+          {/* Tab switcher */}
+          <div className="flex border-b border-grid/15">
+            {['SIGN IN', 'REGISTER'].map((tab, i) => {
+              const active = (i === 0) === isLogin;
+              return (
+                <button
+                  key={tab}
+                  onClick={() => { setIsLogin(i === 0); setErrorStatus(''); setSuccessMessage(''); }}
+                  className={`flex-1 py-3.5 font-mono text-2xs tracking-widest transition-colors duration-150 ${
+                    active
+                      ? 'bg-forest text-paper'
+                      : 'text-grid/40 hover:text-grid/70'
+                  }`}
+                >
+                  {tab}
+                </button>
+              );
+            })}
           </div>
 
-          {(successMessage || errorStatus) && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className={`mb-6 p-4 border rounded-xl text-sm text-center font-medium ${
-                successMessage 
-                  ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' 
-                  : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
-              }`}
-            >
-              {successMessage || errorStatus}
-            </motion.div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="p-8">
+            {/* Status messages */}
             <AnimatePresence mode="wait">
-              <motion.div
-                key={isLogin ? 'login' : 'register'}
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                transition={{ duration: 0.2 }}
-              >
-                {!isLogin && (
-                  <div className="mb-5">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">Full Name</label>
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className="w-full bg-black/40 border border-white/5 rounded-xl px-4 py-3 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder:text-gray-700"
-                      placeholder="John Doe"
-                      required
-                    />
-                  </div>
-                )}
-                <div className="mb-5">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">Email Address</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-black/40 border border-white/5 rounded-xl px-4 py-3 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder:text-gray-700"
-                    placeholder="name@company.com"
-                    required
-                  />
-                </div>
-                <div className="mb-5">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">Password</label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-black/40 border border-white/5 rounded-xl px-4 py-3 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all placeholder:text-gray-700"
-                    placeholder="••••••••"
-                    required
-                  />
-                </div>
-              </motion.div>
+              {(successMessage || errorStatus) && (
+                <motion.div
+                  key={successMessage ? 'success' : 'error'}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.15 }}
+                  className={`mb-6 px-4 py-3 border flex items-start gap-2.5 ${
+                    successMessage
+                      ? 'border-forest/20 bg-forest/5'
+                      : 'border-coral/25 bg-coral/5'
+                  }`}
+                >
+                  <div className={`w-1.5 h-1.5 flex-shrink-0 mt-0.5 ${successMessage ? 'bg-mint' : 'bg-coral'}`} />
+                  <p className={`font-mono text-xs tracking-wide ${successMessage ? 'text-forest' : 'text-coral'}`}>
+                    {successMessage || errorStatus}
+                  </p>
+                </motion.div>
+              )}
             </AnimatePresence>
 
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              disabled={loading}
-              className="w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-lg shadow-indigo-500/20 transition-all flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                isLogin ? 'Sign In →' : 'Create Account →'
-              )}
-            </motion.button>
-          </form>
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={isLogin ? 'login' : 'register'}
+                  initial={{ opacity: 0, x: 6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -6 }}
+                  transition={{ duration: 0.15 }}
+                  className="space-y-5"
+                >
+                  {!isLogin && (
+                    <div>
+                      <label className="font-mono text-2xs tracking-widest text-grid/40 block mb-1.5">FULL NAME</label>
+                      <input
+                        type="text"
+                        value={name}
+                        onChange={e => setName(e.target.value)}
+                        placeholder="John Doe"
+                        required
+                        className="w-full border border-grid/20 bg-white px-4 py-2.5 font-sans text-sm text-grid/70 placeholder-grid/25 outline-none focus:border-forest/50 transition-colors duration-150"
+                        style={{ borderRadius: 0 }}
+                      />
+                    </div>
+                  )}
 
-          <div className="mt-8 pt-6 border-t border-white/5 flex flex-col items-center gap-4">
-            <span className="text-gray-500 text-xs text-center">
-              By continuing, you agree to our <br />
-              <button className="underline hover:text-gray-300">Terms of Service</button> and <button className="underline hover:text-gray-300">Privacy Policy</button>.
-            </span>
+                  <div>
+                    <label className="font-mono text-2xs tracking-widest text-grid/40 block mb-1.5">EMAIL ADDRESS</label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      placeholder="you@company.com"
+                      required
+                      className="w-full border border-grid/20 bg-white px-4 py-2.5 font-sans text-sm text-grid/70 placeholder-grid/25 outline-none focus:border-forest/50 transition-colors duration-150"
+                      style={{ borderRadius: 0 }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="font-mono text-2xs tracking-widest text-grid/40 block mb-1.5">PASSWORD</label>
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      required
+                      className="w-full border border-grid/20 bg-white px-4 py-2.5 font-sans text-sm text-grid/70 placeholder-grid/25 outline-none focus:border-forest/50 transition-colors duration-150"
+                      style={{ borderRadius: 0 }}
+                    />
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 bg-forest text-paper font-mono text-xs tracking-widest hover:bg-forest-light disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-150 flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <>
+                    <motion.span
+                      animate={{ rotate: 360 }}
+                      transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                      className="inline-block w-3.5 h-3.5 border border-paper/40 border-t-paper"
+                      style={{ borderRadius: '50%' }}
+                    />
+                    PROCESSING...
+                  </>
+                ) : (
+                  <>{isLogin ? 'SIGN IN' : 'CREATE ACCOUNT'} →</>
+                )}
+              </button>
+            </form>
+
+            {/* Footer links */}
+            <div className="mt-6 pt-5 border-t border-grid/10 text-center">
+              <p className="font-mono text-[10px] text-grid/30 tracking-widest leading-5">
+                BY CONTINUING, YOU AGREE TO OUR{' '}
+                <button className="underline hover:text-grid/55 transition-colors duration-150">TERMS</button>{' '}
+                AND{' '}
+                <button className="underline hover:text-grid/55 transition-colors duration-150">PRIVACY POLICY</button>
+              </p>
+            </div>
           </div>
         </div>
-      </motion.div>
+
+        {/* Back link */}
+        <div className="mt-6 text-center">
+          <button
+            onClick={onBackToLanding}
+            className="font-mono text-2xs tracking-widest text-grid/30 hover:text-forest transition-colors duration-150"
+          >
+            ← BACK TO DEBUGIFY
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

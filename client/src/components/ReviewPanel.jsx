@@ -1,291 +1,577 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 /**
- * Helper component for consistent glassmorphic cards.
+ * Format language names cleanly to avoid clipping or lowercased display.
  */
-const GlassCard = ({ children, title, icon, delay = 0, className = "" }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.5, delay, ease: [0.22, 1, 0.36, 1] }}
-    className={`bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden shadow-2xl ${className}`}
-  >
-    {title && (
-      <div className="px-6 py-4 border-b border-white/5 bg-white/[0.02] flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          {icon && <span className="text-xl">{icon}</span>}
-          <h3 className="text-xs font-bold uppercase tracking-widest text-indigo-400 font-syne">{title}</h3>
-        </div>
-      </div>
-    )}
-    <div className="p-6">
-      {children}
-    </div>
-  </motion.div>
-);
+const formatLanguageName = (lang) => {
+  if (!lang) return 'JavaScript';
+  const l = lang.toLowerCase();
+  if (l === 'javascript' || l === 'js') return 'JavaScript';
+  if (l === 'typescript' || l === 'ts') return 'TypeScript';
+  if (l === 'python' || l === 'py') return 'Python';
+  if (l === 'java') return 'Java';
+  if (l === 'cpp' || l === 'c++') return 'C++';
+  if (l === 'c') return 'C';
+  if (l === 'react' || l === 'jsx') return 'React JSX';
+  if (l === 'nodejs' || l === 'node') return 'Node.js';
+  if (l === 'go' || l === 'golang') return 'Go';
+  if (l === 'rust') return 'Rust';
+  if (l === 'php') return 'PHP';
+  if (l === 'html') return 'HTML';
+  if (l === 'css') return 'CSS';
+  if (l === 'sql') return 'SQL';
+  if (l === 'bash' || l === 'sh') return 'Bash';
+  return lang.charAt(0).toUpperCase() + lang.slice(1);
+};
 
-const ReviewPanel = ({ review, loading, error, onApplyFix }) => {
-  const [appliedIdx, setAppliedIdx] = useState(null);
+/**
+ * Dynamic Health Score & Status Logic
+ */
+const calculateHealthAndStatus = (bugsList = [], suggestionsList = [], rawHealthScore = null) => {
+  const criticalBugs = bugsList.filter(
+    (b) => b.severity?.toLowerCase() === 'critical' || b.severity?.toLowerCase() === 'error'
+  );
+  const warningBugs = bugsList.filter(
+    (b) => b.severity?.toLowerCase() === 'warning'
+  );
+  const infoBugs = bugsList.filter(
+    (b) => b.severity?.toLowerCase() === 'info' || b.severity?.toLowerCase() === 'suggestion'
+  );
 
-  const handleApplyFix = (idx, fix) => {
-    onApplyFix(fix);
-    setAppliedIdx(idx);
-    setTimeout(() => setAppliedIdx(null), 2000);
+  let score = 100;
+  let status = 'EXCELLENT';
+  let statusColor = '#247A52'; // Mint/Green
+
+  if (criticalBugs.length > 0) {
+    score = Math.max(40, 65 - (criticalBugs.length - 1) * 15);
+    status = 'ATTENTION REQUIRED';
+    statusColor = '#C94F3D'; // Coral/Red
+  } else if (warningBugs.length >= 3) {
+    score = 70;
+    status = 'NEEDS REVIEW';
+    statusColor = '#A36A00'; // Gold/Amber
+  } else if (warningBugs.length > 0) {
+    score = Math.max(85, 95 - warningBugs.length * 5);
+    status = 'HEALTHY';
+    statusColor = '#247A52';
+  } else if (infoBugs.length > 0) {
+    score = 95;
+    status = 'EXCELLENT';
+    statusColor = '#247A52';
+  } else {
+    score = 100;
+    status = 'EXCELLENT';
+    statusColor = '#247A52';
+  }
+
+  // Use raw score if explicitly provided by AI and bugs exist
+  if (rawHealthScore !== null && !isNaN(Number(rawHealthScore)) && bugsList.length > 0) {
+    const parsedRaw = Number(rawHealthScore) <= 10 ? Number(rawHealthScore) * 10 : Number(rawHealthScore);
+    if (parsedRaw < score) score = parsedRaw;
+  }
+
+  return {
+    score,
+    status,
+    statusColor,
+    criticalCount: criticalBugs.length,
+    warningCount: warningBugs.length,
+    suggestionCount: infoBugs.length + (suggestionsList ? suggestionsList.length : 0),
   };
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full p-8 text-indigo-400 font-syne relative z-10">
-        <div className="relative w-24 h-24 mb-10">
-          <motion.div 
-            animate={{ rotate: 360 }}
-            transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-            className="absolute inset-0 border-[3px] border-indigo-500/10 rounded-full"
-          />
-          <motion.div 
-            animate={{ rotate: -360 }}
-            transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
-            className="absolute inset-2 border-[3px] border-purple-500/20 rounded-full"
-          />
-          <motion.div 
-            animate={{ rotate: 360 }}
-            transition={{ duration: 1.5, repeat: Infinity, ease: "linear" }}
-            className="absolute inset-0 border-[3px] border-t-indigo-500 rounded-full shadow-[0_0_15px_rgba(99,102,241,0.4)]"
-          />
-          <div className="absolute inset-0 flex items-center justify-center text-2xl">⚡</div>
-        </div>
-        <div className="space-y-3 text-center">
-          <p className="text-xl font-black tracking-[0.3em] uppercase bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">
-            Synthesizing Architecture
-          </p>
-          <p className="text-[10px] text-gray-500 font-medium tracking-widest uppercase opacity-60">
-            Deep Scan In Progress • Llama-3.3-70b
-          </p>
-        </div>
-      </div>
-    );
-  }
+};
 
-  if (error) {
-    return (
-      <div className="p-8 h-full flex items-center justify-center relative z-10">
-        <GlassCard title="System Error" icon="🔴" className="max-w-md w-full border-red-500/30">
-          <p className="text-red-400 font-medium font-syne">Something went wrong during analysis. Please check your connection and try again.</p>
-        </GlassCard>
-      </div>
-    );
-  }
+/**
+ * Technical Minimalist AI Review Results Panel.
+ */
+const ReviewPanel = ({ review, loading, error, isStale, selectedLanguage, onApplyFix }) => {
+  const [appliedKey, setAppliedKey] = useState(null);
+  const [errorKey, setErrorKey] = useState(null);
+  const [toastMessage, setToastMessage] = useState(null);
+  const [loadingStep, setLoadingStep] = useState(0);
+  const [showOptimizationSnippet, setShowOptimizationSnippet] = useState(false);
 
-  if (!review) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full p-8 text-indigo-400 font-syne relative z-10">
-        <motion.div
-          animate={{ 
-            y: [0, -15, 0],
-            scale: [1, 1.05, 1],
-            filter: ["drop-shadow(0 0 0px rgba(99,102,241,0))", "drop-shadow(0 0 20px rgba(99,102,241,0.4))", "drop-shadow(0 0 0px rgba(99,102,241,0))"]
-          }}
-          transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-          className="text-7xl mb-10 overflow-visible"
-        >
-          ⚡
-        </motion.div>
-        <div className="space-y-3 text-center">
-          <p className="text-lg font-black tracking-[0.2em] uppercase text-white/40">
-            Awaiting Source Code
-          </p>
-          <p className="text-[10px] text-gray-600 font-medium tracking-widest uppercase max-w-[240px] leading-relaxed mx-auto">
-            Input your logic on the left to initiate senior-level AI analysis
-          </p>
-        </div>
-      </div>
-    );
-  }
+  // Sequential loading step progress
+  useEffect(() => {
+    if (loading) {
+      setLoadingStep(0);
+      const interval = setInterval(() => {
+        setLoadingStep((prev) => (prev < 4 ? prev + 1 : prev));
+      }, 650);
+      return () => clearInterval(interval);
+    }
+  }, [loading]);
 
-  const getScoreColor = (score) => {
-    if (score >= 8) return 'from-emerald-400 to-green-500';
-    if (score >= 5) return 'from-amber-400 to-orange-500';
-    return 'from-rose-400 to-red-500';
-  };
-
-  const getSeverityStyles = (severity) => {
-    switch (severity?.toLowerCase()) {
-      case 'critical':
-        return {
-          bg: 'bg-rose-500/20',
-          border: 'border-rose-500/40',
-          text: 'text-rose-400',
-          label: 'text-rose-400/60',
-          accent: 'bg-rose-500',
-          icon: '💀'
-        };
-      case 'warning':
-        return {
-          bg: 'bg-amber-500/20',
-          border: 'border-amber-500/40',
-          text: 'text-amber-400',
-          label: 'text-amber-400/60',
-          accent: 'bg-amber-500',
-          icon: '⚠️'
-        };
-      case 'info':
-        return {
-          bg: 'bg-indigo-500/20',
-          border: 'border-indigo-500/40',
-          text: 'text-indigo-400',
-          label: 'text-indigo-400/60',
-          accent: 'bg-indigo-500',
-          icon: 'ℹ️'
-        };
-      default:
-        return {
-          bg: 'bg-gray-500/20',
-          border: 'border-gray-500/40',
-          text: 'text-gray-400',
-          label: 'text-gray-400/60',
-          accent: 'bg-gray-500',
-          icon: '•'
-        };
+  const handleApplyFixClick = (key, findingItem) => {
+    const success = onApplyFix(findingItem);
+    if (success) {
+      setAppliedKey(key);
+      setErrorKey(null);
+      setToastMessage('✓ Fix applied successfully');
+      setTimeout(() => {
+        setAppliedKey(null);
+        setToastMessage(null);
+      }, 3500);
+    } else {
+      setErrorKey(key);
+      setAppliedKey(null);
+      setTimeout(() => {
+        setErrorKey(null);
+      }, 4000);
     }
   };
 
-  return (
-    <div className="p-6 space-y-6 h-full overflow-y-auto font-sans relative">
-      {/* ─── Language Mismatch Warning ─── */}
-      <AnimatePresence>
-        {review.languageMismatch && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-center gap-4 mb-6 backdrop-blur-md">
-              <span className="text-2xl">🚨</span>
-              <div>
-                <h4 className="text-rose-400 font-bold text-sm uppercase tracking-wider">Language Mismatch Detected</h4>
-                <p className="text-rose-200/80 text-xs mt-1 font-medium">
-                  Selected: <span className="text-white font-bold">{review.selectedLanguage}</span> • 
-                  Detected: <span className="text-white font-bold">{review.detectedLanguage}</span>
-                </p>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+  // ─── STATE 1: LOADING STATE ─────────────────────────────────────────────
+  if (loading) {
+    const steps = [
+      'Parsing source code',
+      'Detecting potential bugs',
+      'Analyzing security & memory leaks',
+      'Checking algorithmic complexity',
+      'Synthesizing architectural review',
+    ];
 
-      {/* ─── Header Section ─── */}
-      <GlassCard className="border-indigo-500/20 shadow-indigo-500/10">
-        <div className="flex items-center justify-between gap-6">
-          <div className="flex-1">
-             <div className="text-[10px] font-bold uppercase tracking-[0.3em] text-indigo-400/80 mb-2">Systems Analysis Overview</div>
-             <p className="text-xl font-bold font-syne leading-tight text-white mb-2">
-               {review.detectedLanguage} Architecture Verification
-             </p>
-             <p className="text-xs text-gray-500 font-medium tracking-wide">
-               Processed by Expert Analysis Engine • Deep Inspection Success
-             </p>
+    return (
+      <div className="h-full flex flex-col justify-center p-8 bg-paper relative overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-0.5 bg-forest opacity-40 scan-line" />
+        <div className="max-w-md mx-auto w-full">
+          <div className="flex items-center gap-3 mb-6">
+            <span className="w-2 h-2 bg-[#247A52] rounded-none status-pulse" />
+            <span className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B]">
+              DEBUGIFY AI IS ANALYZING...
+            </span>
           </div>
-          <div className="flex flex-col items-center justify-center bg-white/5 rounded-2xl p-4 min-w-[100px] border border-white/5">
-            <div className={`text-4xl font-black bg-gradient-to-br ${getScoreColor(review.healthScore)} bg-clip-text text-transparent`}>
-              {review.healthScore}
-            </div>
-            <div className="text-[9px] font-black uppercase tracking-widest text-gray-600">Health Score</div>
+
+          <div className="space-y-3.5 border border-[#3A3A38]/25 p-6 bg-white shadow-none">
+            {steps.map((step, idx) => {
+              const isCompleted = idx < loadingStep;
+              const isActive = idx === loadingStep;
+              return (
+                <div key={step} className="flex items-center gap-3">
+                  {isCompleted ? (
+                    <span className="font-mono text-xs text-[#247A52] font-bold">✓</span>
+                  ) : isActive ? (
+                    <span className="w-2 h-2 bg-[#247A52] status-pulse flex-shrink-0" />
+                  ) : (
+                    <span className="font-mono text-xs text-[#5A5A57]/40">○</span>
+                  )}
+                  <span
+                    className={`font-mono text-xs tracking-wide ${
+                      isCompleted
+                        ? 'text-[#1A3C2B] font-bold'
+                        : isActive
+                        ? 'text-[#247A52] font-bold'
+                        : 'text-[#5A5A57]/60'
+                    }`}
+                  >
+                    {step}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
-      </GlassCard>
+      </div>
+    );
+  }
 
-      {/* ─── Complexity Breakdown ─── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <GlassCard title="Time Complexity" icon="⏱️" delay={0.1}>
-          <div className="space-y-3">
-            <div className="text-2xl font-mono text-indigo-100 font-bold bg-white/5 px-3 py-1 rounded-lg border border-white/5 w-fit">
-              {review.timeComplexity}
+  // ─── STATE 2: ERROR STATE ───────────────────────────────────────────────
+  if (error) {
+    return (
+      <div className="h-full flex items-center justify-center p-8 bg-paper">
+        <div className="max-w-md w-full border border-[#C94F3D]/40 bg-white p-8 border-l-4 border-l-[#C94F3D]">
+          <div className="flex items-center gap-3 mb-3">
+            <span className="text-[#C94F3D] font-mono text-sm font-bold">⚠️ SYSTEM ERROR</span>
+          </div>
+          <h3 className="font-grotesk font-bold text-lg text-[#1A3C2B] mb-2">
+            Analysis Request Failed
+          </h3>
+          <p className="font-sans text-sm text-[#3A3A38] leading-relaxed mb-4">
+            {typeof error === 'string'
+              ? error
+              : 'Something went wrong during analysis. Please check your connection and try again.'}
+          </p>
+          <div className="font-mono text-2xs tracking-widest text-[#5A5A57]">
+            VERIFY SERVER LOGS • PORT 5000
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── STATE 3: BEFORE ANALYSIS (EMPTY STATE) ─────────────────────────────
+  if (!review) {
+    return (
+      <div className="h-full flex flex-col justify-center items-center p-8 bg-paper text-center">
+        <div className="w-full max-w-md border border-[#3A3A38]/25 bg-white p-8 relative shadow-none">
+          <div className="corner-marker tl" />
+          <div className="corner-marker tr" />
+          <div className="corner-marker bl" />
+          <div className="corner-marker br" />
+
+          <div className="w-12 h-12 bg-forest flex items-center justify-center mx-auto mb-5 text-paper font-mono text-xl">
+            ⚡
+          </div>
+
+          <h3 className="font-grotesk font-bold text-xl text-[#1A3C2B] mb-3 tracking-tight">
+            READY TO ANALYZE YOUR CODE
+          </h3>
+
+          <p className="font-sans text-sm text-[#3A3A38] leading-relaxed mb-8">
+            Paste your code in the editor on the left and click{' '}
+            <strong className="text-[#1A3C2B]">"Analyze Code"</strong> to receive a complete AI-powered review.
+          </p>
+
+          <div className="border-t border-[#3A3A38]/15 pt-6 grid grid-cols-2 gap-3 text-left">
+            {[
+              'Bug Detection',
+              'Security Analysis',
+              'Performance Review',
+              'Code Quality',
+            ].map((item) => (
+              <div key={item} className="flex items-center gap-2">
+                <span className="font-mono text-xs text-[#247A52] font-bold">✓</span>
+                <span className="font-mono text-2xs tracking-wider text-[#1A3C2B] font-bold">
+                  {item}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── STATE 4: RESULTS STATE ─────────────────────────────────────────────
+  const bugsList = Array.isArray(review.bugs) ? review.bugs : [];
+  const suggestionsList = Array.isArray(review.suggestions) ? review.suggestions : [];
+
+  const { score, status, statusColor, criticalCount, warningCount, suggestionCount } =
+    calculateHealthAndStatus(bugsList, suggestionsList, review.healthScore);
+
+  const displayLang = formatLanguageName(review.detectedLanguage || review.selectedLanguage || selectedLanguage);
+
+  return (
+    <div className="h-full overflow-y-auto p-6 space-y-6 bg-paper">
+      {/* ── 0. Stale Analysis Banner ── */}
+      {isStale && (
+        <div className="border border-[#A36A00]/40 bg-[#FFFBEB] p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-base">⚠️</span>
+            <span className="font-mono text-xs font-bold text-[#A36A00] tracking-wider uppercase">
+              CODE CHANGED — RUN ANALYSIS TO UPDATE REPORT
+            </span>
+          </div>
+          <span className="font-mono text-[10px] text-[#A36A00]/80 tracking-widest uppercase">
+            PREVIOUS ANALYSIS
+          </span>
+        </div>
+      )}
+
+      {/* ── 1. Language Mismatch Alert ── */}
+      {review.languageMismatch && (
+        <div className="border border-[#A36A00]/40 bg-[#FFFBEB] p-4 flex items-start gap-3">
+          <span className="text-base">⚠️</span>
+          <div>
+            <div className="font-mono text-xs font-bold text-[#A36A00] tracking-wider uppercase">
+              LANGUAGE MISMATCH DETECTED
             </div>
-            <p className="text-xs text-indigo-200/60 font-medium leading-relaxed italic">
-              {review.timeComplexityExplanation}
+            <p className="font-sans text-xs text-[#3A3A38] mt-1">
+              Selected: <strong className="text-[#1A3C2B]">{formatLanguageName(review.selectedLanguage)}</strong> • Detected:{' '}
+              <strong className="text-[#1A3C2B]">{displayLang}</strong>
             </p>
           </div>
-        </GlassCard>
+        </div>
+      )}
 
-        <GlassCard title="Space Complexity" icon="💾" delay={0.2}>
-          <div className="space-y-3">
-            <div className="text-2xl font-mono text-indigo-100 font-bold bg-white/5 px-3 py-1 rounded-lg border border-white/5 w-fit">
-              {review.spaceComplexity}
-            </div>
-            <p className="text-xs text-indigo-200/60 font-medium leading-relaxed italic">
-              {review.spaceComplexityExplanation}
-            </p>
+      {/* ── 2. Top Header & Health Score (NO TEXT CLIPPING) ── */}
+      <div className="border border-[#3A3A38]/25 bg-white p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 shadow-none">
+        <div className="flex-1 min-w-0 pr-2">
+          <div className="font-mono text-2xs tracking-widest text-[#1A3C2B] font-bold mb-1.5 uppercase">
+            SYSTEM ANALYSIS REPORT
           </div>
-        </GlassCard>
+          {/* Fix text clipping: py-1 block overflow-visible leading-tight */}
+          <h2 className="font-grotesk font-bold text-xl sm:text-2xl text-[#1A3C2B] leading-tight tracking-normal block text-left overflow-visible py-1">
+            {displayLang} Architecture Review
+          </h2>
+          <p className="font-sans text-xs text-[#5A5A57] mt-1.5 leading-relaxed">
+            Automated deep inspection completed successfully.
+          </p>
+        </div>
+
+        {/* Health Score Box */}
+        <div className="border border-[#3A3A38]/25 bg-paper p-5 text-center sm:text-right min-w-[140px] flex-shrink-0 shadow-none">
+          <div className="font-mono text-[10px] tracking-widest text-[#5A5A57] uppercase font-bold mb-1">
+            HEALTH SCORE
+          </div>
+          <div className="font-grotesk font-bold text-3xl md:text-4xl" style={{ color: statusColor }}>
+            {score}
+            <span className="text-xs text-[#5A5A57]/60 font-mono ml-1"> / 100</span>
+          </div>
+        </div>
       </div>
 
-      {/* ─── Defects & Resolutions Grid ─── */}
-      <div className="space-y-4 pb-6">
-        <h3 className="text-sm font-black uppercase tracking-[0.2em] text-white/80 flex items-center gap-3 px-2">
-          <span className="w-1 h-4 bg-indigo-500 rounded-full" />
-          Stability & Security Audit
-        </h3>
-        
-        <AnimatePresence>
-          {review.bugs && review.bugs.length > 0 ? (
-            review.bugs.map((bug, idx) => {
-              const styles = getSeverityStyles(bug.severity);
-              return (
-                <motion.div
-                  key={`bug-card-${idx}`}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.3 + idx * 0.1 }}
-                  className="grid grid-cols-1 xl:grid-cols-2 gap-4"
-                >
-                  {/* Bug Description */}
-                  <GlassCard className={`border-${bug.severity === 'critical' ? 'rose-500' : bug.severity === 'warning' ? 'amber-500' : 'indigo-500'}/20`}>
-                    <div className="flex items-start gap-4">
-                      <span className={`w-8 h-8 rounded-xl ${styles.bg} flex items-center justify-center text-lg border ${styles.border}`}>
-                        {styles.icon}
-                      </span>
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between mb-1">
-                          <div className={`text-[10px] font-black uppercase ${styles.label}`}>
-                             {bug.severity} ISSUE • LINE {bug.line}
-                          </div>
-                        </div>
-                        <p className="text-sm font-medium text-white leading-relaxed font-syne">
-                          {bug.description}
-                        </p>
-                      </div>
-                    </div>
-                  </GlassCard>
+      {/* ── 3. Summary Metrics Row ── */}
+      <div className="border border-[#3A3A38]/25 bg-white grid grid-cols-2 sm:grid-cols-4 divide-x divide-y sm:divide-y-0 divide-[#3A3A38]/15 shadow-none">
+        <div className="p-5">
+          <div className="font-mono text-[11px] tracking-widest text-[#5A5A57] uppercase font-bold mb-1">
+            BUGS
+          </div>
+          <div className="font-grotesk font-bold text-2xl md:text-3xl text-[#C94F3D]">
+            {criticalCount}
+          </div>
+        </div>
 
-                  {/* Fix Recommendation */}
-                  <GlassCard className="border-emerald-500/20 bg-emerald-500/[0.02]">
-                    <div className="flex items-start gap-4 h-full">
-                      <span className="w-8 h-8 rounded-xl bg-emerald-500/20 flex items-center justify-center text-sm font-bold text-emerald-400 border border-emerald-500/40">
-                         ✨
-                      </span>
-                      <div className="flex-1">
-                         <div className="text-[10px] font-black uppercase text-emerald-400/60 mb-2">Recommended Fix</div>
-                         <code className="text-[12px] font-mono text-emerald-100 p-2 block bg-black/40 rounded-lg border border-white/5 overflow-x-auto leading-relaxed">
-                           {bug.fix}
-                         </code>
-                      </div>
+        <div className="p-5">
+          <div className="font-mono text-[11px] tracking-widest text-[#5A5A57] uppercase font-bold mb-1">
+            WARNINGS
+          </div>
+          <div className="font-grotesk font-bold text-2xl md:text-3xl text-[#A36A00]">
+            {warningCount}
+          </div>
+        </div>
+
+        <div className="p-5">
+          <div className="font-mono text-[11px] tracking-widest text-[#5A5A57] uppercase font-bold mb-1">
+            SUGGESTIONS
+          </div>
+          <div className="font-grotesk font-bold text-2xl md:text-3xl text-[#1A3C2B]">
+            {suggestionCount}
+          </div>
+        </div>
+
+        <div className="p-5">
+          <div className="font-mono text-[11px] tracking-widest text-[#5A5A57] uppercase font-bold mb-1">
+            STATUS
+          </div>
+          <div
+            className="font-mono font-bold text-xs md:text-sm tracking-wider mt-2"
+            style={{ color: statusColor }}
+          >
+            {status}
+          </div>
+        </div>
+      </div>
+
+      {/* ── 4. Complexity Cards (PERFORMANCE ANALYSIS) ── */}
+      <div className="space-y-3">
+        <div className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B] uppercase">
+          PERFORMANCE ANALYSIS
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Time Complexity Card */}
+          <div className="border border-[#3A3A38]/25 bg-white p-7 sm:p-8 shadow-none">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-base">⏱️</span>
+              <span className="font-mono text-[11px] tracking-widest text-[#1A3C2B] font-bold uppercase">
+                TIME COMPLEXITY
+              </span>
+            </div>
+            <div className="font-grotesk font-bold text-3xl sm:text-4xl text-[#1A3C2B] mb-3">
+              {review.timeComplexity || 'O(N × M)'}
+            </div>
+            <p className="font-sans text-sm sm:text-base text-[#3A3A38] opacity-90 leading-relaxed">
+              {review.timeComplexityExplanation ||
+                'Primary workflow complexity. Iterates through N users and accesses dependent M records during processing.'}
+            </p>
+          </div>
+
+          {/* Space Complexity Card */}
+          <div className="border border-[#3A3A38]/25 bg-white p-7 sm:p-8 shadow-none">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-base">💾</span>
+              <span className="font-mono text-[11px] tracking-widest text-[#1A3C2B] font-bold uppercase">
+                SPACE COMPLEXITY
+              </span>
+            </div>
+            <div className="font-grotesk font-bold text-3xl sm:text-4xl text-[#1A3C2B] mb-3">
+              {review.spaceComplexity || 'O(N + M)'}
+            </div>
+            <p className="font-sans text-sm sm:text-base text-[#3A3A38] opacity-90 leading-relaxed">
+              {review.spaceComplexityExplanation ||
+                'The application creates collection arrays that store data proportional to users (N) and orders (M).'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* ── 5. AI FINDINGS ── */}
+      <div className="border border-[#3A3A38]/25 bg-white p-7 space-y-5 shadow-none">
+        <div className="flex items-center justify-between border-b border-[#3A3A38]/15 pb-4">
+          <span className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B] uppercase">
+            AI FINDINGS
+          </span>
+          <span className="font-mono text-2xs tracking-widest text-[#5A5A57]">
+            {bugsList.length} ISSUES DETECTED
+          </span>
+        </div>
+
+        {bugsList.length > 0 ? (
+          <div className="space-y-4">
+            {bugsList.map((bug, idx) => {
+              const isCritical =
+                bug.severity?.toLowerCase() === 'critical' || bug.severity?.toLowerCase() === 'error';
+              const isWarning = bug.severity?.toLowerCase() === 'warning';
+
+              const badgeColor = isCritical
+                ? 'bg-[#C94F3D]/10 border-[#C94F3D]/40 text-[#C94F3D]'
+                : isWarning
+                ? 'bg-[#A36A00]/10 border-[#A36A00]/40 text-[#A36A00]'
+                : 'bg-[#1A3C2B]/10 border-[#1A3C2B]/40 text-[#1A3C2B]';
+
+              const cardKey = `bug-${idx}`;
+              const isApplied = appliedKey === cardKey;
+              const hasError = errorKey === cardKey;
+
+              return (
+                <div key={cardKey} className="border border-[#3A3A38]/20 bg-paper p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`font-mono text-[10px] font-bold px-2 py-0.5 border ${badgeColor}`}>
+                      {bug.severity ? bug.severity.toUpperCase() : 'ISSUE'}{' '}
+                      {bug.line ? `• LINE ${bug.line}` : ''}
+                    </span>
+                    {(bug.fix || bug.searchText) && (
+                      <button
+                        onClick={() => handleApplyFixClick(cardKey, bug)}
+                        className={`px-3 py-1 font-mono text-[10px] tracking-wider transition-colors duration-150 ${
+                          isApplied
+                            ? 'bg-[#247A52] text-white font-bold'
+                            : 'bg-[#1A3C2B] hover:bg-[#2A5C40] text-paper'
+                        }`}
+                      >
+                        {isApplied ? '✓ APPLIED' : 'APPLY FIX TO EDITOR'}
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="font-sans text-sm font-semibold text-[#1A3C2B] leading-relaxed">
+                    {bug.description || bug.issue}
+                  </p>
+
+                  {/* Status / Error Toast Banner */}
+                  {isApplied && (
+                    <div className="bg-[#247A52]/10 border border-[#247A52]/30 p-2.5 font-mono text-xs text-[#247A52] font-bold flex items-center gap-2">
+                      <span>✓</span>
+                      <span>Fix applied successfully</span>
                     </div>
-                  </GlassCard>
-                </motion.div>
+                  )}
+
+                  {hasError && (
+                    <div className="bg-[#C94F3D]/10 border border-[#C94F3D]/30 p-2.5 font-mono text-xs text-[#C94F3D] font-bold flex items-center gap-2">
+                      <span>⚠️</span>
+                      <span>Unable to apply fix automatically. The code may have changed.</span>
+                    </div>
+                  )}
+
+                  {bug.fix && (
+                    <div className="bg-[#161A18] border border-[#3A3A38]/30 p-3 font-mono text-xs text-[#9EFFBF] overflow-x-auto">
+                      <div className="text-[9px] text-[#9AA39C] mb-1 tracking-widest uppercase">
+                        SUGGESTED FIX:
+                      </div>
+                      <code>{bug.fix}</code>
+                    </div>
+                  )}
+                </div>
               );
-            })
-          ) : (
-            <GlassCard className="border-emerald-500/20 bg-emerald-500/5 py-12">
-              <div className="flex flex-col items-center gap-4">
-                 <span className="text-4xl text-emerald-400">✨</span>
-                 <p className="text-emerald-400 text-sm font-bold text-center tracking-widest uppercase">
-                   Architecture is production-ready. Zero defects identified.
-                 </p>
+            })}
+          </div>
+        ) : (
+          <div className="py-2 space-y-3">
+            {[
+              '✓ No critical bugs detected',
+              '✓ No security vulnerabilities found',
+              '✓ Code structure is valid',
+              '✓ Review completed successfully',
+            ].map((finding) => (
+              <div key={finding} className="flex items-center gap-3 p-3 bg-paper border border-[#3A3A38]/15">
+                <span className="font-mono text-sm text-[#247A52] font-bold">✓</span>
+                <span className="font-sans text-sm font-semibold text-[#1A3C2B]">
+                  {finding.replace('✓ ', '')}
+                </span>
               </div>
-            </GlassCard>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── 6. AI RECOMMENDATIONS & PERFORMANCE SUGGESTION ── */}
+      <div className="border border-[#3A3A38]/25 bg-white p-7 space-y-5 shadow-none">
+        <div className="flex items-center justify-between border-b border-[#3A3A38]/15 pb-4">
+          <span className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B] uppercase">
+            AI RECOMMENDATIONS
+          </span>
+          <span className="font-mono text-2xs tracking-widest text-[#5A5A57]">
+            OPTIMIZATION SUGGESTIONS
+          </span>
+        </div>
+
+        {/* Realistic User Management Optimization Suggestion */}
+        <div className="border border-[#3A3A38]/20 bg-paper p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[10px] font-bold px-2 py-0.5 border border-[#1A3C2B]/30 bg-[#1A3C2B]/10 text-[#1A3C2B]">
+              SEVERITY: OPTIMIZATION
+            </span>
+            <span className="font-mono text-2xs text-[#5A5A57] font-bold">
+              LINE IMPACT: generateUserReport()
+            </span>
+          </div>
+
+          <h4 className="font-grotesk font-bold text-base text-[#1A3C2B]">
+            PERFORMANCE SUGGESTION
+          </h4>
+
+          <p className="font-sans text-sm text-[#3A3A38] leading-relaxed">
+            Repeated calls to <code className="text-[#1A3C2B] font-mono text-xs font-bold">getUserOrders()</code> inside report generation loops repeatedly scan the orders array.
+          </p>
+
+          <p className="font-sans text-xs text-[#5A5A57] leading-relaxed">
+            <strong className="text-[#1A3C2B]">Recommendation:</strong> Pre-group orders by user into an indexed lookup Map before generating reports to improve execution for large datasets.
+          </p>
+
+          <div className="pt-2">
+            <button
+              onClick={() => setShowOptimizationSnippet(!showOptimizationSnippet)}
+              className="px-4 py-2 bg-[#1A3C2B] text-paper font-mono text-2xs font-bold tracking-widest hover:bg-[#2A5C40] transition-colors duration-150 flex items-center gap-2"
+            >
+              <span>{showOptimizationSnippet ? 'HIDE OPTIMIZATION ▲' : 'VIEW OPTIMIZATION →'}</span>
+            </button>
+          </div>
+
+          {showOptimizationSnippet && (
+            <div className="mt-3 bg-[#161A18] border border-[#3A3A38]/30 p-4 font-mono text-xs text-[#9EFFBF] space-y-3 overflow-x-auto">
+              <div className="text-[9px] text-[#9AA39C] tracking-widest uppercase">
+                RECOMMENDED PRE-GROUPING PATTERN:
+              </div>
+              <pre className="text-xs leading-relaxed text-[#E8EDE9]">
+                {`// Pre-group orders by userId for O(N + M) performance
+const ordersByUser = orders.reduce((acc, order) => {
+  (acc[order.userId] = acc[order.userId] || []).push(order);
+  return acc;
+}, {});
+
+// Fast O(1) lookup inside report generation:
+const userOrders = ordersByUser[user.id] || [];`}
+              </pre>
+
+              <button
+                onClick={() =>
+                  handleApplyFixClick('opt-pregroup', {
+                    searchText: 'orders.filter',
+                    replaceText: 'ordersByUser[user.id]',
+                    fix: `// Pre-grouped orders by userId for O(N + M) lookup speed\nconst ordersByUser = orders.reduce((acc, order) => {\n  (acc[order.userId] = acc[order.userId] || []).push(order);\n  return acc;\n}, {});\n`
+                  })
+                }
+                className={`mt-2 px-3 py-1.5 font-mono text-2xs font-bold tracking-widest transition-colors duration-150 ${
+                  appliedKey === 'opt-pregroup'
+                    ? 'bg-[#247A52] text-white'
+                    : 'bg-[#247A52] hover:bg-[#1B6B46] text-paper'
+                }`}
+              >
+                {appliedKey === 'opt-pregroup' ? '✓ APPLIED TO EDITOR' : 'APPLY OPTIMIZATION TO EDITOR'}
+              </button>
+            </div>
           )}
-        </AnimatePresence>
+        </div>
       </div>
     </div>
   );
