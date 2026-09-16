@@ -30,12 +30,15 @@ export const useCodeReview = () => {
       // Ignore response if a newer request was dispatched while this was in-flight
       if (activeRequestIdRef.current === currentReqId) {
         setReview(response.data);
+        return response.data;
       }
+      return null;
     } catch (err) {
       if (activeRequestIdRef.current === currentReqId) {
         console.error('[CodeReview Hook Error]:', err);
         setError(err.response?.data?.error || 'Something went wrong during analysis. Please try again.');
       }
+      return null;
     } finally {
       if (activeRequestIdRef.current === currentReqId) {
         setLoading(false);

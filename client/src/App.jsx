@@ -47,7 +47,7 @@ const AppContent = () => {
 
   const [activeModal, setActiveModal] = useState(null);
   const [code, setCode] = useState('// Paste your code here...\n\nfunction example() {\n  return "Happy coding!";\n}');
-  const [language, setLanguage] = useState('javascript');
+  const [language, setLanguage] = useState('auto');
 
   const navigateTo = (destination) => {
     if (destination === 'profile' || destination === 'settings') {

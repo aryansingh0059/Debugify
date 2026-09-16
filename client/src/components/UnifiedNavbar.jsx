@@ -44,7 +44,9 @@ const UnifiedNavbar = ({ onNavigate, currentPage, user, onLogout }) => {
           style={{ textDecoration: 'none' }}
         >
           {/* Forest green square logo */}
-          <div
+          <motion.div
+            whileHover={{ rotate: 2, scale: 1.03 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
             className="flex items-center justify-center bg-forest flex-shrink-0"
             style={{ width: 36, height: 36 }}
           >
@@ -52,9 +54,9 @@ const UnifiedNavbar = ({ onNavigate, currentPage, user, onLogout }) => {
               {/* </> symbol */}
               <text x="1" y="14" fontFamily="JetBrains Mono, monospace" fontSize="11" fill="white" fontWeight="700">&lt;/&gt;</text>
             </svg>
-          </div>
+          </motion.div>
           <span
-            className="font-grotesk font-bold text-forest tracking-tight"
+            className="font-grotesk font-bold text-forest tracking-tight group-hover:text-forest-light transition-colors duration-150"
             style={{ fontSize: 18, letterSpacing: '-0.02em' }}
           >
             DEBUGIFY

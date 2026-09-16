@@ -5,6 +5,54 @@ import ReviewPanel from '../components/ReviewPanel';
 import { useCodeReview } from '../hooks/useCodeReview';
 
 /**
+ * Language-to-filename mapping for the editor toolbar.
+ */
+const languageFileNames = {
+  javascript: 'main.js',
+  typescript: 'main.ts',
+  python: 'main.py',
+  java: 'Main.java',
+  cpp: 'main.cpp',
+  c: 'main.c',
+  sql: 'query.sql',
+  react: 'App.jsx',
+  nodejs: 'server.js',
+  go: 'main.go',
+  rust: 'main.rs',
+  php: 'index.php',
+  html: 'index.html',
+  css: 'styles.css',
+  bash: 'script.sh',
+  auto: 'source',
+};
+
+/**
+ * Lightweight language detector — returns a language key based on code patterns.
+ * Only used when language is set to "auto".
+ */
+const detectLanguageFromCode = (code) => {
+  if (!code) return 'javascript';
+  // SQL (check early — SQL keywords are very distinctive)
+  if (/\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|CREATE\s+TABLE|ALTER\s+TABLE|UPDATE\s+\w+\s+SET|DELETE\s+FROM|GROUP\s+BY|HAVING|JOIN)\b/i.test(code)) return 'sql';
+  // Java (check before general patterns like 'import' which overlap with Python)
+  if (/public\s+class\s+\w+|public\s+static\s+void\s+main|System\.out\.println|import\s+java\./i.test(code)) return 'java';
+  // C++ / C
+  if (/#include\s*<(iostream|vector|string|algorithm|map|set|queue|stack)>|using\s+namespace\s+std|std::|cout\s*<</.test(code)) return 'cpp';
+  if (/#include\s*<(stdio|stdlib|string|math)\.h>|printf\s*\(|scanf\s*\(|malloc\s*\(/.test(code)) return 'c';
+  // Python
+  if (/\bdef\s+\w+\s*\(|^\s*from\s+\w+\s+import|^\s*import\s+\w+|print\s*\(.*\)|elif\s+/m.test(code)) return 'python';
+  // TypeScript
+  if (/\binterface\s+\w+|:\s*(string|number|boolean|void)\b|type\s+\w+\s*=/.test(code)) return 'typescript';
+  // React
+  if (/import\s+React|useState\s*\(|useEffect\s*\(|<\w+\s+.*\/>/.test(code)) return 'react';
+  // Node.js
+  if (/require\s*\(|process\.env|module\.exports|app\.listen\s*\(/.test(code)) return 'nodejs';
+  // JavaScript (generic — check last)
+  if (/\b(const|let|var)\s+\w+|function\s+\w+|console\.log|=>\s*{?/.test(code)) return 'javascript';
+  return 'javascript';
+};
+
+/**
  * ReviewPage — Technical Minimalist AI Debugging Workspace.
  * Implements high-contrast 2-panel layout, technical toolbar, Monaco editor,
  * solid Forest Green review button, and structured AI results panel.
@@ -17,52 +65,47 @@ const ReviewPage = ({
   onBackToLanding 
 }) => {
   const { review, loading, error, submitReview } = useCodeReview();
-  const [lastAnalyzedCode, setLastAnalyzedCode] = React.useState('');
-  const [lastAnalyzedLanguage, setLastAnalyzedLanguage] = React.useState('');
-  const isManualLanguageSelectionRef = React.useRef(false);
-
-  // Automatic language detection from code signature (unless manually overridden by user)
-  React.useEffect(() => {
-    if (!code || isManualLanguageSelectionRef.current) return;
-
-    if (/#include|using namespace|std::|vector</i.test(code)) {
-      if (language !== 'cpp') setLanguage('cpp');
-    } else if (/def\s+\w+\(|import\s+\w+|print\(/i.test(code)) {
-      if (language !== 'python') setLanguage('python');
-    } else if (/public class\s+\w+|System\.out\.println/i.test(code)) {
-      if (language !== 'java') setLanguage('java');
-    } else if (/interface\s+\w+|type\s+\w+\s*=/i.test(code)) {
-      if (language !== 'typescript') setLanguage('typescript');
-    } else if (/const\s+\w+|let\s+\w+|function\s+\w+|console\.log/i.test(code)) {
-      if (language !== 'javascript') setLanguage('javascript');
-    }
-  }, [code]);
+  const [lastAnalyzedCode, setLastAnalyzedCode] = React.useState(null);
+  const [lastAnalyzedLanguage, setLastAnalyzedLanguage] = React.useState(null);
 
   const handleLanguageChange = (e) => {
-    isManualLanguageSelectionRef.current = true;
     setLanguage(e.target.value);
   };
 
+  // Resolve the effective language (auto-detect if set to "auto")
+  const effectiveLanguage = language === 'auto' ? detectLanguageFromCode(code) : language;
+
+  // Derived boolean: ONLY true if a previous successful analysis exists AND current code or language differs
   const isStale = Boolean(
-    review && (code !== lastAnalyzedCode || language !== lastAnalyzedLanguage)
+    lastAnalyzedCode !== null &&
+    (code !== lastAnalyzedCode || effectiveLanguage !== lastAnalyzedLanguage)
   );
 
-  const handleReviewClick = () => {
+  const handleReviewClick = async () => {
     if (code && code.trim().length >= 10) {
-      setLastAnalyzedCode(code);
-      setLastAnalyzedLanguage(language);
-      const reqId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2);
-      submitReview(code, language, reqId);
+      const codeSnapshot = code;
+      const langSnapshot = effectiveLanguage;
+      const reqId = typeof crypto !== 'undefined' && crypto.randomUUID 
+        ? crypto.randomUUID() 
+        : Math.random().toString(36).substring(2);
+
+      const result = await submitReview(codeSnapshot, langSnapshot, reqId);
+      if (result) {
+        setLastAnalyzedCode(codeSnapshot);
+        setLastAnalyzedLanguage(langSnapshot);
+      }
     }
   };
 
   const languageOptions = [
+    ['auto', '🔍 Auto Detect'],
     ['javascript', 'JavaScript'],
     ['typescript', 'TypeScript'],
     ['python', 'Python'],
     ['java', 'Java'],
     ['cpp', 'C++'],
     ['c', 'C'],
+    ['sql', 'SQL'],
     ['react', 'React JSX'],
     ['nodejs', 'Node.js'],
     ['go', 'Go'],
@@ -70,9 +113,15 @@ const ReviewPage = ({
     ['php', 'PHP'],
     ['html', 'HTML'],
     ['css', 'CSS'],
-    ['sql', 'SQL'],
     ['bash', 'Bash'],
   ];
+
+  // Dynamic filename based on effective language
+  const displayFileName = languageFileNames[effectiveLanguage] || languageFileNames[language] || 'source';
+
+  // AI status derived from real state
+  const aiStatus = loading ? 'ANALYZING' : error ? 'UNAVAILABLE' : 'ONLINE';
+  const aiStatusColor = loading ? '#A36A00' : error ? '#C94F3D' : '#247A52';
 
   const handleApplyFix = (finding) => {
     if (!finding) return false;
@@ -81,22 +130,26 @@ const ReviewPage = ({
     let replaceText = finding.replaceText ?? finding.patch?.replaceText ?? finding.fix;
     let line = finding.line;
     let originalLine = finding.originalLine;
-    let fixedLine = finding.fixedLine;
+    let fixedLine = finding.fixedLine || finding.fix;
 
     if (typeof finding === 'string') {
       searchText = finding;
       replaceText = finding;
     }
 
-    // Check if the fix can be applied to current code
-    const lines = (code || '').split('\n');
+    const currentLines = (code || '').split('\n');
+    if (currentLines.length === 0) return false;
+
+    let targetIdx = typeof line === 'number' && line > 0 && line - 1 < currentLines.length ? line - 1 : -1;
     let canApply = false;
 
-    if (typeof line === 'number' && line > 0 && line - 1 < lines.length) {
-      const targetLine = lines[line - 1];
+    if (targetIdx !== -1) {
+      const targetLine = currentLines[targetIdx];
       if (searchText && targetLine.includes(searchText)) {
         canApply = true;
-      } else if (originalLine && fixedLine && targetLine.trim() === originalLine.trim()) {
+      } else if (originalLine && targetLine.trim() === originalLine.trim()) {
+        canApply = true;
+      } else if (fixedLine && targetLine.trim() !== fixedLine.trim()) {
         canApply = true;
       }
     }
@@ -112,20 +165,23 @@ const ReviewPage = ({
     // Execute safe functional setCode update
     setCode((currentCode) => {
       if (!currentCode) return currentCode;
+      const lines = currentCode.split('\n');
 
-      const currentLines = currentCode.split('\n');
-      if (typeof line === 'number' && line > 0 && line - 1 < currentLines.length) {
-        const lineIdx = line - 1;
-        const targetLine = currentLines[lineIdx];
-
+      if (targetIdx !== -1 && targetIdx < lines.length) {
+        const targetLine = lines[targetIdx];
         if (searchText && targetLine.includes(searchText)) {
-          currentLines[lineIdx] = targetLine.replace(searchText, replaceText);
-          return currentLines.join('\n');
+          lines[targetIdx] = targetLine.replace(searchText, replaceText);
+          return lines.join('\n');
         }
-
         if (originalLine && fixedLine && targetLine.trim() === originalLine.trim()) {
-          currentLines[lineIdx] = fixedLine;
-          return currentLines.join('\n');
+          const indent = targetLine.match(/^\s*/)?.[0] || '';
+          lines[targetIdx] = indent + fixedLine.trim();
+          return lines.join('\n');
+        }
+        if (fixedLine && targetLine.trim() !== fixedLine.trim()) {
+          const indent = targetLine.match(/^\s*/)?.[0] || '';
+          lines[targetIdx] = indent + fixedLine.trim();
+          return lines.join('\n');
         }
       }
 
@@ -171,12 +227,12 @@ const ReviewPage = ({
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 bg-[#247A52] rounded-none status-pulse" />
                   <span className="font-mono text-2xs tracking-wider text-[#E8EDE9]">
-                    main.js
+                    {displayFileName}
                   </span>
                 </div>
               </div>
 
-              {/* Right Side: Language Selector Dropdown + AI Online Status */}
+              {/* Right Side: Language Selector Dropdown + AI Status */}
               <div className="flex items-center gap-3 ml-auto">
                 {/* Language Selector Dropdown */}
                 <div className="relative">
@@ -197,11 +253,23 @@ const ReviewPage = ({
                   </span>
                 </div>
 
-                {/* AI Online Status Indicator */}
-                <div className="flex items-center gap-2 px-2.5 py-1 border border-[#247A52]/30 bg-[#247A52]/10">
-                  <span className="w-2 h-2 bg-[#247A52] rounded-none status-pulse flex-shrink-0" />
-                  <span className="font-mono text-2xs font-bold tracking-widest text-[#247A52]">
-                    AI ONLINE
+                {/* AI Status Indicator — dynamic based on actual state */}
+                <div
+                  className="flex items-center gap-2 px-2.5 py-1 border"
+                  style={{
+                    borderColor: `${aiStatusColor}4D`,
+                    backgroundColor: `${aiStatusColor}1A`,
+                  }}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-none flex-shrink-0 ${aiStatus === 'ANALYZING' ? 'status-pulse' : ''}`}
+                    style={{ backgroundColor: aiStatusColor }}
+                  />
+                  <span
+                    className="font-mono text-2xs font-bold tracking-widest"
+                    style={{ color: aiStatusColor }}
+                  >
+                    AI {aiStatus}
                   </span>
                 </div>
               </div>
@@ -213,7 +281,7 @@ const ReviewPage = ({
                 <Editor
                   code={code}
                   setCode={setCode}
-                  language={language}
+                  language={effectiveLanguage}
                   bugs={review?.bugs || []}
                 />
               </div>
@@ -265,7 +333,7 @@ const ReviewPage = ({
               loading={loading}
               error={error}
               isStale={isStale}
-              selectedLanguage={language}
+              selectedLanguage={effectiveLanguage}
               onApplyFix={handleApplyFix}
             />
           </div>

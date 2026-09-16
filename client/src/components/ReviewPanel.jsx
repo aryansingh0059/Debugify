@@ -89,7 +89,7 @@ const ReviewPanel = ({ review, loading, error, isStale, selectedLanguage, onAppl
   const [errorKey, setErrorKey] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
   const [loadingStep, setLoadingStep] = useState(0);
-  const [showOptimizationSnippet, setShowOptimizationSnippet] = useState(false);
+  const [showOptimizationSnippet, setShowOptimizationSnippet] = useState(null);
 
   // Sequential loading step progress
   useEffect(() => {
@@ -494,84 +494,123 @@ const ReviewPanel = ({ review, loading, error, isStale, selectedLanguage, onAppl
         )}
       </div>
 
-      {/* ── 6. AI RECOMMENDATIONS & PERFORMANCE SUGGESTION ── */}
+      {/* ── 6. AI RECOMMENDATIONS (DYNAMIC FROM CURRENT ANALYSIS) ── */}
       <div className="border border-[#3A3A38]/25 bg-white p-7 space-y-5 shadow-none">
         <div className="flex items-center justify-between border-b border-[#3A3A38]/15 pb-4">
           <span className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B] uppercase">
             AI RECOMMENDATIONS
           </span>
           <span className="font-mono text-2xs tracking-widest text-[#5A5A57]">
-            OPTIMIZATION SUGGESTIONS
+            {suggestionsList.length > 0
+              ? `${suggestionsList.length} OPTIMIZATION${suggestionsList.length > 1 ? 'S' : ''}`
+              : 'NO OPTIMIZATIONS'}
           </span>
         </div>
 
-        {/* Realistic User Management Optimization Suggestion */}
-        <div className="border border-[#3A3A38]/20 bg-paper p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[10px] font-bold px-2 py-0.5 border border-[#1A3C2B]/30 bg-[#1A3C2B]/10 text-[#1A3C2B]">
-              SEVERITY: OPTIMIZATION
-            </span>
-            <span className="font-mono text-2xs text-[#5A5A57] font-bold">
-              LINE IMPACT: generateUserReport()
-            </span>
-          </div>
+        {suggestionsList.length > 0 ? (
+          suggestionsList.map((suggestion, idx) => {
+            const cardKey = `opt-${idx}`;
+            const isApplied = appliedKey === cardKey;
+            const hasError = errorKey === cardKey;
+            const [expandedOpt, setExpandedOpt] = [
+              showOptimizationSnippet === cardKey,
+              (val) => setShowOptimizationSnippet(val ? cardKey : false),
+            ];
 
-          <h4 className="font-grotesk font-bold text-base text-[#1A3C2B]">
-            PERFORMANCE SUGGESTION
-          </h4>
+            return (
+              <div key={cardKey} className="border border-[#3A3A38]/20 bg-paper p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 border border-[#1A3C2B]/30 bg-[#1A3C2B]/10 text-[#1A3C2B]">
+                    SEVERITY: {(suggestion.severity || 'OPTIMIZATION').toUpperCase()}
+                    {suggestion.line ? ` • LINE ${suggestion.line}` : ''}
+                  </span>
+                  <span className="font-mono text-2xs text-[#5A5A57] font-bold">
+                    {suggestion.impact
+                      ? `FUNCTION IMPACT: ${suggestion.impact}`
+                      : suggestion.line
+                      ? `LINE IMPACT: ${suggestion.line}`
+                      : ''}
+                  </span>
+                </div>
 
-          <p className="font-sans text-sm text-[#3A3A38] leading-relaxed">
-            Repeated calls to <code className="text-[#1A3C2B] font-mono text-xs font-bold">getUserOrders()</code> inside report generation loops repeatedly scan the orders array.
-          </p>
+                <h4 className="font-grotesk font-bold text-base text-[#1A3C2B]">
+                  PERFORMANCE SUGGESTION
+                </h4>
 
-          <p className="font-sans text-xs text-[#5A5A57] leading-relaxed">
-            <strong className="text-[#1A3C2B]">Recommendation:</strong> Pre-group orders by user into an indexed lookup Map before generating reports to improve execution for large datasets.
-          </p>
+                <p className="font-sans text-sm text-[#3A3A38] leading-relaxed">
+                  {suggestion.description}
+                </p>
 
-          <div className="pt-2">
-            <button
-              onClick={() => setShowOptimizationSnippet(!showOptimizationSnippet)}
-              className="px-4 py-2 bg-[#1A3C2B] text-paper font-mono text-2xs font-bold tracking-widest hover:bg-[#2A5C40] transition-colors duration-150 flex items-center gap-2"
-            >
-              <span>{showOptimizationSnippet ? 'HIDE OPTIMIZATION ▲' : 'VIEW OPTIMIZATION →'}</span>
-            </button>
-          </div>
+                {suggestion.recommendation && (
+                  <p className="font-sans text-xs text-[#5A5A57] leading-relaxed">
+                    <strong className="text-[#1A3C2B]">Recommendation:</strong>{' '}
+                    {suggestion.recommendation}
+                  </p>
+                )}
 
-          {showOptimizationSnippet && (
-            <div className="mt-3 bg-[#161A18] border border-[#3A3A38]/30 p-4 font-mono text-xs text-[#9EFFBF] space-y-3 overflow-x-auto">
-              <div className="text-[9px] text-[#9AA39C] tracking-widest uppercase">
-                RECOMMENDED PRE-GROUPING PATTERN:
+                {/* Status / Error Toast Banner */}
+                {isApplied && (
+                  <div className="bg-[#247A52]/10 border border-[#247A52]/30 p-2.5 font-mono text-xs text-[#247A52] font-bold flex items-center gap-2">
+                    <span>✓</span>
+                    <span>Optimization applied successfully</span>
+                  </div>
+                )}
+
+                {hasError && (
+                  <div className="bg-[#C94F3D]/10 border border-[#C94F3D]/30 p-2.5 font-mono text-xs text-[#C94F3D] font-bold flex items-center gap-2">
+                    <span>⚠️</span>
+                    <span>Unable to apply optimization automatically. The code may have changed.</span>
+                  </div>
+                )}
+
+                {(suggestion.fix || suggestion.searchText) && (
+                  <div className="pt-2">
+                    <button
+                      onClick={() => setExpandedOpt(!expandedOpt)}
+                      className="px-4 py-2 bg-[#1A3C2B] text-paper font-mono text-2xs font-bold tracking-widest hover:bg-[#2A5C40] transition-colors duration-150 flex items-center gap-2"
+                    >
+                      <span>{expandedOpt ? 'HIDE OPTIMIZATION ▲' : 'VIEW OPTIMIZATION →'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {expandedOpt && (suggestion.fix || suggestion.searchText) && (
+                  <div className="mt-3 bg-[#161A18] border border-[#3A3A38]/30 p-4 font-mono text-xs text-[#9EFFBF] space-y-3 overflow-x-auto">
+                    <div className="text-[9px] text-[#9AA39C] tracking-widest uppercase">
+                      SUGGESTED IMPROVEMENT:
+                    </div>
+                    <pre className="text-xs leading-relaxed text-[#E8EDE9]">
+                      {suggestion.fix || suggestion.replaceText}
+                    </pre>
+
+                    <button
+                      onClick={() => handleApplyFixClick(cardKey, suggestion)}
+                      className={`mt-2 px-3 py-1.5 font-mono text-2xs font-bold tracking-widest transition-colors duration-150 ${
+                        isApplied
+                          ? 'bg-[#247A52] text-white'
+                          : 'bg-[#247A52] hover:bg-[#1B6B46] text-paper'
+                      }`}
+                    >
+                      {isApplied ? '✓ APPLIED TO EDITOR' : 'APPLY OPTIMIZATION TO EDITOR'}
+                    </button>
+                  </div>
+                )}
               </div>
-              <pre className="text-xs leading-relaxed text-[#E8EDE9]">
-                {`// Pre-group orders by userId for O(N + M) performance
-const ordersByUser = orders.reduce((acc, order) => {
-  (acc[order.userId] = acc[order.userId] || []).push(order);
-  return acc;
-}, {});
-
-// Fast O(1) lookup inside report generation:
-const userOrders = ordersByUser[user.id] || [];`}
-              </pre>
-
-              <button
-                onClick={() =>
-                  handleApplyFixClick('opt-pregroup', {
-                    searchText: 'orders.filter',
-                    replaceText: 'ordersByUser[user.id]',
-                    fix: `// Pre-grouped orders by userId for O(N + M) lookup speed\nconst ordersByUser = orders.reduce((acc, order) => {\n  (acc[order.userId] = acc[order.userId] || []).push(order);\n  return acc;\n}, {});\n`
-                  })
-                }
-                className={`mt-2 px-3 py-1.5 font-mono text-2xs font-bold tracking-widest transition-colors duration-150 ${
-                  appliedKey === 'opt-pregroup'
-                    ? 'bg-[#247A52] text-white'
-                    : 'bg-[#247A52] hover:bg-[#1B6B46] text-paper'
-                }`}
-              >
-                {appliedKey === 'opt-pregroup' ? '✓ APPLIED TO EDITOR' : 'APPLY OPTIMIZATION TO EDITOR'}
-              </button>
+            );
+          })
+        ) : (
+          <div className="border border-[#3A3A38]/15 bg-paper p-6 text-center">
+            <div className="flex items-center justify-center gap-2 mb-2">
+              <span className="font-mono text-sm text-[#247A52] font-bold">✓</span>
+              <span className="font-mono text-xs font-bold tracking-widest text-[#1A3C2B] uppercase">
+                NO SIGNIFICANT OPTIMIZATION REQUIRED
+              </span>
             </div>
-          )}
-        </div>
+            <p className="font-sans text-xs text-[#5A5A57] leading-relaxed">
+              Current implementation does not show a significant performance optimization opportunity.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

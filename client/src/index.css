@@ -172,16 +172,6 @@ body {
   transform-origin: center;
 }
 
-/* ─── Scanning Line Animation ─────────────────────────────────────────────── */
-@keyframes scan-line {
-  0%   { top: 0; opacity: 0.6; }
-  100% { top: 100%; opacity: 0; }
-}
-
-.scan-line {
-  animation: scan-line 2s ease-in-out infinite;
-}
-
 /* ─── Corner Markers ──────────────────────────────────────────────────────── */
 .corner-marker {
   position: absolute;
@@ -205,6 +195,57 @@ body {
 .syn-error    { color: var(--color-coral); background: rgba(255,140,105,0.12); border-bottom: 1px solid var(--color-coral); }
 .syn-var      { color: var(--color-code-primary); }
 .syn-operator { color: var(--color-code-secondary); }
+
+/* ─── Motion System Utilities ────────────────────────────────────────────── */
+@keyframes cursor-blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+.animate-cursor-blink {
+  animation: cursor-blink 0.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes scan-sweep {
+  0%   { top: 0%; opacity: 0.8; }
+  80%  { opacity: 0.6; }
+  100% { top: 100%; opacity: 0; }
+}
+
+.animate-scan-sweep {
+  animation: scan-sweep 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Technical Card Hover Micro-Interactions */
+.interactive-card {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 220ms ease-out,
+              background-color 220ms ease-out,
+              box-shadow 220ms ease-out;
+}
+
+.interactive-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(26, 60, 43, 0.3);
+}
+
+/* ─── Accessibility: Reduced Motion ───────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .status-pulse,
+  .animate-cursor-blink,
+  .animate-scan-sweep,
+  .orbit-ring,
+  .scan-line {
+    animation: none !important;
+  }
+}
 
 /* ─── Responsive Utilities ────────────────────────────────────────────────── */
 @media (max-width: 768px) {
