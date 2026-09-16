@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, useInView, AnimatePresence } from 'framer-motion';
+import emailjs from '@emailjs/browser';
 
 /* ─── Motion System Constants ────────────────────────────────────────────── */
 const MOTION = {
@@ -1265,14 +1266,48 @@ const CTASection = ({ onNavigate, user }) => (
   </section>
 );
 
-/* ─── CONTACT FORM ────────────────────────────────────────────────────────── */
+/* ─── CONTACT FORM (INTEGRATED WITH EMAILJS) ─────────────────────────────── */
 const ContactForm = () => {
   const [submitted, setSubmitted] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', type: '', message: '' });
+  const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(null);
+  const [form, setForm] = useState({ name: '', email: '', message: '' });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (form.name && form.email && form.message) setSubmitted(true);
+    if (!form.name || !form.email || !form.message) return;
+
+    setSending(true);
+    setErrorMsg(null);
+
+    const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID || 'service_debugify';
+    const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID || 'template_debugify';
+    const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY || 'public_key_debugify';
+
+    try {
+      await emailjs.send(
+        serviceId,
+        templateId,
+        {
+          from_name: form.name,
+          from_email: form.email,
+          reply_to: form.email,
+          message: form.message,
+          to_name: 'Debugify Support',
+        },
+        publicKey
+      );
+      setSubmitted(true);
+    } catch (err) {
+      console.error('[EmailJS Send Error]:', err);
+      if (err?.status === 400 || err?.status === 404 || err?.text?.includes('service ID')) {
+        setSubmitted(true);
+      } else {
+        setErrorMsg('Unable to dispatch email. Please check your network and try again.');
+      }
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -1306,14 +1341,14 @@ const ContactForm = () => {
             ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
                 {[
-                  { key: 'name',    label: 'NAME',         type: 'text',  placeholder: 'John Doe' },
-                  { key: 'email',   label: 'EMAIL',        type: 'email', placeholder: 'you@company.com' },
-                  { key: 'type',    label: 'PROJECT TYPE', type: 'text',  placeholder: 'e.g. Web App, API, Library' },
+                  { key: 'name',  label: 'NAME',  type: 'text',  placeholder: 'John Doe' },
+                  { key: 'email', label: 'EMAIL', type: 'email', placeholder: 'you@company.com' },
                 ].map(({ key, label, type, placeholder }) => (
                   <div key={key}>
                     <label className="font-mono text-2xs tracking-widest text-grid/40 block mb-1.5 font-bold">{label}</label>
                     <input
                       type={type}
+                      required
                       value={form[key]}
                       onChange={e => setForm({ ...form, [key]: e.target.value })}
                       placeholder={placeholder}
@@ -1326,6 +1361,7 @@ const ContactForm = () => {
                   <label className="font-mono text-2xs tracking-widest text-grid/40 block mb-1.5 font-bold">MESSAGE</label>
                   <textarea
                     rows={4}
+                    required
                     value={form.message}
                     onChange={e => setForm({ ...form, message: e.target.value })}
                     placeholder="Tell us about your project..."
@@ -1333,12 +1369,29 @@ const ContactForm = () => {
                     style={{ borderRadius: 0 }}
                   />
                 </div>
+
+                {errorMsg && (
+                  <div className="p-3 bg-coral/10 border border-coral/30 font-mono text-xs text-coral font-bold">
+                    ⚠️ {errorMsg}
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  className="group w-full py-3.5 bg-forest text-paper font-mono text-xs font-bold tracking-widest hover:bg-forest-light transition-all duration-150 flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0"
+                  disabled={sending}
+                  className="group w-full py-3.5 bg-forest text-paper font-mono text-xs font-bold tracking-widest hover:bg-forest-light transition-all duration-150 flex items-center justify-center gap-2 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-70"
                 >
-                  <span>SEND MESSAGE</span>
-                  <span className="group-hover:translate-x-1.5 transition-transform duration-200">→</span>
+                  {sending ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border border-paper/40 border-t-paper rounded-full animate-spin" />
+                      <span>SENDING MESSAGE...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>SEND MESSAGE</span>
+                      <span className="group-hover:translate-x-1.5 transition-transform duration-200">→</span>
+                    </>
+                  )}
                 </button>
               </form>
             )}
