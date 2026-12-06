@@ -210,7 +210,7 @@ Individual and bulk application use the same patch and validation engine. Ranges
 
 ```mermaid
 sequenceDiagram
-  actor User
+  participant User as User
   participant UI as React frontend
   participant API as Express backend
   participant Groq as Groq provider
@@ -220,12 +220,12 @@ sequenceDiagram
   UI->>UI: Capture source/language/review session snapshot
   UI->>API: POST /api/review (AbortSignal)
   API->>API: Validate, rate-limit and acquire review capacity
-  API->>Groq: Discover/select model and request structured analysis
-  alt Model attempt recovers
-    Groq-->>API: Temporary error or invalid/truncated response
-    API->>Groq: Bounded retry, recovery or fallback
-  else Review response
+  API->>Groq: Discover models and request structured analysis
+  alt Primary model returns a valid response
     Groq-->>API: Model content and usage metadata
+  else Recoverable provider or response failure
+    Groq-->>API: Error, invalid JSON or truncated response
+    API->>Groq: Bounded retry, token recovery or fallback model request
   end
   API->>API: Parse, validate, normalize, score and verify patch anchors
   opt C or C++ review
@@ -236,7 +236,7 @@ sequenceDiagram
   UI->>UI: Reject result if request/source/language is outdated
   UI-->>User: Render report and verified fixes
 
-  opt User cancels active review
+  opt Active review is cancelled
     User->>UI: Cancel Review
     UI->>API: Abort request
     API->>Groq: Abort active request; stop retries/backoff
