@@ -239,7 +239,7 @@ sequenceDiagram
   opt Active review is cancelled
     User->>UI: Cancel Review
     UI->>API: Abort request
-    API->>Groq: Abort active request; stop retries/backoff
+    API->>Groq: Abort active request and stop retries/backoff
   end
 
   opt User applies a fix
@@ -247,7 +247,7 @@ sequenceDiagram
     UI->>UI: Match anchors, detect stale/conflicting fixes, prepare transaction
     UI->>Syntax: Validate original and proposed source
     Syntax-->>UI: Diagnostics and validation states
-    UI->>UI: Compare diagnostics; reject regression or request unavailable-check confirmation
+    UI->>UI: Compare diagnostics and reject regression or request unavailable-check confirmation
     UI-->>User: Commit, reject, or rollback with structured outcome
     User->>UI: Undo or Re-review Updated Code
   end
