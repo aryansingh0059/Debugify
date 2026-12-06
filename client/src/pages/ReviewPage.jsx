@@ -3,6 +3,10 @@ import { motion } from 'framer-motion';
 import Editor from '../components/Editor';
 import ReviewPanel from '../components/ReviewPanel';
 import { useCodeReview } from '../hooks/useCodeReview';
+import api from '../api/axios';
+import { applyFixes } from '../utils/applyFixes';
+import { createUndoSnapshot, resolveUndo, runFixTransaction, tryAcquireFixOperation } from '../utils/fixTransaction';
+import { isReviewSnapshotCurrent } from '../utils/reviewRequest';
 
 /**
  * Language-to-filename mapping for the editor toolbar.
@@ -64,11 +68,46 @@ const ReviewPage = ({
   setLanguage, 
   onBackToLanding 
 }) => {
-  const { review, loading, error, submitReview } = useCodeReview();
+  const { review, loading, error, requestState, submitReview, cancelReview } = useCodeReview();
   const [lastAnalyzedCode, setLastAnalyzedCode] = React.useState(null);
   const [lastAnalyzedLanguage, setLastAnalyzedLanguage] = React.useState(null);
+  const [reviewNeedsRefresh, setReviewNeedsRefresh] = React.useState(false);
+  const [lastFixValidation, setLastFixValidation] = React.useState(null);
+  // Keep the last snapshots so the retry button can re-run them without a new click
+  const lastSnapshotRef = React.useRef({ code: null, language: null });
+  const codeRef = React.useRef(code);
+  const rawLanguageRef = React.useRef(language);
+  const reviewSessionRef = React.useRef(null);
+  const reviewedSnapshotRef = React.useRef(null);
+  const operationRef = React.useRef(false);
+  const analysisStartingRef = React.useRef(false);
+
+  React.useEffect(() => { codeRef.current = code; }, [code]);
+  React.useEffect(() => { rawLanguageRef.current = language; }, [language]);
+
+  const handleEditorCodeChange = (nextCode) => {
+    if (loading) {
+      cancelReview('outdated');
+      reviewSessionRef.current = null;
+      analysisStartingRef.current = null;
+    }
+    codeRef.current = nextCode;
+    setLastFixValidation(null);
+    const currentLanguage = rawLanguageRef.current === 'auto' ? detectLanguageFromCode(nextCode) : rawLanguageRef.current;
+    setReviewNeedsRefresh(lastAnalyzedCode !== null && (nextCode !== lastAnalyzedCode || currentLanguage !== lastAnalyzedLanguage));
+    setCode(nextCode);
+  };
 
   const handleLanguageChange = (e) => {
+    if (loading) {
+      cancelReview('outdated');
+      reviewSessionRef.current = null;
+      analysisStartingRef.current = null;
+    }
+    rawLanguageRef.current = e.target.value;
+    setLastFixValidation(null);
+    const nextLanguage = e.target.value === 'auto' ? detectLanguageFromCode(codeRef.current) : e.target.value;
+    setReviewNeedsRefresh(lastAnalyzedCode !== null && (codeRef.current !== lastAnalyzedCode || nextLanguage !== lastAnalyzedLanguage));
     setLanguage(e.target.value);
   };
 
@@ -80,20 +119,47 @@ const ReviewPage = ({
     lastAnalyzedCode !== null &&
     (code !== lastAnalyzedCode || effectiveLanguage !== lastAnalyzedLanguage)
   );
+  const reportIsStale = isStale || reviewNeedsRefresh;
+
+  const runAnalysis = async (codeSnapshot, langSnapshot) => {
+    if (analysisStartingRef.current || loading) return;
+    const reqId = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : Math.random().toString(36).substring(2);
+    analysisStartingRef.current = reqId;
+    lastSnapshotRef.current = { code: codeSnapshot, language: langSnapshot };
+    reviewSessionRef.current = reqId;
+    reviewedSnapshotRef.current = null;
+    const result = await submitReview(codeSnapshot, langSnapshot, reqId, () => isReviewSnapshotCurrent(
+      { code: codeSnapshot, language: langSnapshot, session: reqId },
+      {
+        code: codeRef.current,
+        language: rawLanguageRef.current === 'auto' ? detectLanguageFromCode(codeRef.current) : rawLanguageRef.current,
+        session: reviewSessionRef.current,
+      }
+    ));
+    if (result && reviewSessionRef.current === reqId) {
+      reviewedSnapshotRef.current = { code: codeSnapshot, language: langSnapshot, session: reqId, sourceId: result.reviewedSourceId };
+      setLastAnalyzedCode(codeSnapshot);
+      setLastAnalyzedLanguage(langSnapshot);
+      setReviewNeedsRefresh(false);
+    }
+    if (analysisStartingRef.current === reqId) analysisStartingRef.current = null;
+  };
 
   const handleReviewClick = async () => {
     if (code && code.trim().length >= 10) {
-      const codeSnapshot = code;
-      const langSnapshot = effectiveLanguage;
-      const reqId = typeof crypto !== 'undefined' && crypto.randomUUID 
-        ? crypto.randomUUID() 
-        : Math.random().toString(36).substring(2);
+      await runAnalysis(code, effectiveLanguage);
+    }
+  };
 
-      const result = await submitReview(codeSnapshot, langSnapshot, reqId);
-      if (result) {
-        setLastAnalyzedCode(codeSnapshot);
-        setLastAnalyzedLanguage(langSnapshot);
-      }
+  // Retry: re-run the last code+language snapshot
+  const handleRetry = async () => {
+    const { code: c, language: l } = lastSnapshotRef.current;
+    if (c && l) {
+      await runAnalysis(c, l);
+    } else if (code && code.trim().length >= 10) {
+      await runAnalysis(code, effectiveLanguage);
     }
   };
 
@@ -123,76 +189,153 @@ const ReviewPage = ({
   const aiStatus = loading ? 'ANALYZING' : error ? 'UNAVAILABLE' : 'ONLINE';
   const aiStatusColor = loading ? '#A36A00' : error ? '#C94F3D' : '#247A52';
 
-  const handleApplyFix = (finding) => {
-    if (!finding) return false;
+  // Single-level guarded undo history
+  const undoSnapshotRef = React.useRef(null);
+  const [canUndo, setCanUndo] = React.useState(false);
 
-    let searchText = finding.searchText || finding.patch?.searchText;
-    let replaceText = finding.replaceText ?? finding.patch?.replaceText ?? finding.fix;
-    let line = finding.line;
-    let originalLine = finding.originalLine;
-    let fixedLine = finding.fixedLine || finding.fix;
+  /**
+   * Refactored single-fix handler sharing the exact applyFixes engine.
+   */
+  const confirmUnvalidatedFix = ({ validationOutcome, message }) => window.confirm(
+    `Syntax validation could not confirm this change (${validationOutcome}).\n\n${message}\n\nApply anyway? Syntax validation does not verify functionality or security.`
+  );
 
-    if (typeof finding === 'string') {
-      searchText = finding;
-      replaceText = finding;
-    }
-
-    const currentLines = (code || '').split('\n');
-    if (currentLines.length === 0) return false;
-
-    let targetIdx = typeof line === 'number' && line > 0 && line - 1 < currentLines.length ? line - 1 : -1;
-    let canApply = false;
-
-    if (targetIdx !== -1) {
-      const targetLine = currentLines[targetIdx];
-      if (searchText && targetLine.includes(searchText)) {
-        canApply = true;
-      } else if (originalLine && targetLine.trim() === originalLine.trim()) {
-        canApply = true;
-      } else if (fixedLine && targetLine.trim() !== fixedLine.trim()) {
-        canApply = true;
+  const handleApplyFix = async (finding) => {
+    if (!finding || !codeRef.current) return { success: false, reason: 'Editor source is unavailable.' };
+    const releaseOperation = tryAcquireFixOperation(operationRef);
+    if (!releaseOperation) return { success: false, reason: 'Another fix operation is already in progress.' };
+    const source = codeRef.current;
+    const languageSnapshot = language === 'auto' ? detectLanguageFromCode(source) : language;
+    const reviewed = reviewedSnapshotRef.current;
+    const sessionSnapshot = reviewSessionRef.current;
+    const isSnapshotCurrent = () => codeRef.current === source &&
+      (rawLanguageRef.current === 'auto' ? detectLanguageFromCode(codeRef.current) : rawLanguageRef.current) === languageSnapshot &&
+      reviewSessionRef.current === sessionSnapshot;
+    try {
+      const transaction = await runFixTransaction({
+        source,
+        language: languageSnapshot,
+        findings: [finding],
+        apply: (_source, items, options) => applyFixes(_source, items, { ...options, language: languageSnapshot }),
+        validateSyntax: async (candidate, selectedLanguage) => {
+          const response = await api.post('/api/validate-syntax', { code: candidate, language: selectedLanguage });
+          return response.data;
+        },
+        isSnapshotCurrent,
+        reviewedSource: reviewed?.code,
+        reviewedSourceId: reviewed?.sourceId,
+        confirmUnvalidated: confirmUnvalidatedFix,
+      });
+      if (!transaction.success) {
+        const rejection = Object.values(transaction.outcomes || {}).flat().find((entry) => entry.findingId === finding.id);
+        return { success: false, reason: transaction.error || rejection?.reason || 'The fix transaction was rejected.', transaction };
       }
+      if (!isSnapshotCurrent()) return { success: false, reason: 'Editor source changed before the fix could be committed.' };
+      undoSnapshotRef.current = createUndoSnapshot({ before: source, after: transaction.newCode, language: languageSnapshot, reviewSession: sessionSnapshot });
+      codeRef.current = transaction.newCode;
+      setCanUndo(true);
+      setReviewNeedsRefresh(true);
+      setLastFixValidation(transaction);
+      setCode(transaction.newCode);
+      return { success: true, findingId: finding.id, transaction };
+    } finally {
+      releaseOperation();
     }
+  };
 
-    if (!canApply && searchText && code && code.includes(searchText)) {
-      canApply = true;
+  /**
+   * Restores editor content prior to the last Apply action.
+   */
+  const handleUndo = () => {
+    const snapshot = undoSnapshotRef.current;
+    const currentLanguage = language === 'auto' ? detectLanguageFromCode(codeRef.current) : language;
+    const result = operationRef.current
+      ? { success: false, reason: 'Undo is unavailable while a fix operation is running.' }
+      : resolveUndo(snapshot, codeRef.current, currentLanguage);
+    if (result.success) {
+      codeRef.current = result.code;
+      setCode(result.code);
+      setReviewNeedsRefresh(lastAnalyzedCode !== null && (result.code !== lastAnalyzedCode || currentLanguage !== lastAnalyzedLanguage));
+      setLastFixValidation(null);
+      undoSnapshotRef.current = null;
+      setCanUndo(false);
+      return result;
     }
+    return result;
+  };
 
-    if (!canApply) {
-      return false;
+  /**
+   * Applies all valid, non-conflicting fixes with deterministic syntax check.
+   */
+  const handleApplyAllFixes = async (findings) => {
+    if (operationRef.current) {
+      return { success: false, status: 'rejected', error: 'Another fix operation is already in progress.', applied: [], skipped: [], outcomes: { applied: [], skipped: [], stale: [], conflicting: [], invalid: [], manual: [] } };
     }
+    if (!findings || findings.length === 0 || !codeRef.current) {
+      return { success: false, status: 'rejected', applied: [], skipped: [], outcomes: { applied: [], skipped: [], stale: [], conflicting: [], invalid: [], manual: [] }, noValidFixes: true };
+    }
+    const releaseOperation = tryAcquireFixOperation(operationRef);
+    if (!releaseOperation) return { success: false, status: 'rejected', error: 'Another fix operation is already in progress.', applied: [], skipped: [], outcomes: { applied: [], skipped: [], stale: [], conflicting: [], invalid: [], manual: [] } };
+    const source = codeRef.current;
+    const languageSnapshot = language === 'auto' ? detectLanguageFromCode(source) : language;
+    const reviewed = reviewedSnapshotRef.current;
+    const sessionSnapshot = reviewSessionRef.current;
+    const isSnapshotCurrent = () =>
+      codeRef.current === source &&
+      (rawLanguageRef.current === 'auto' ? detectLanguageFromCode(codeRef.current) : rawLanguageRef.current) === languageSnapshot &&
+      reviewSessionRef.current === sessionSnapshot;
 
-    // Execute safe functional setCode update
-    setCode((currentCode) => {
-      if (!currentCode) return currentCode;
-      const lines = currentCode.split('\n');
-
-      if (targetIdx !== -1 && targetIdx < lines.length) {
-        const targetLine = lines[targetIdx];
-        if (searchText && targetLine.includes(searchText)) {
-          lines[targetIdx] = targetLine.replace(searchText, replaceText);
-          return lines.join('\n');
-        }
-        if (originalLine && fixedLine && targetLine.trim() === originalLine.trim()) {
-          const indent = targetLine.match(/^\s*/)?.[0] || '';
-          lines[targetIdx] = indent + fixedLine.trim();
-          return lines.join('\n');
-        }
-        if (fixedLine && targetLine.trim() !== fixedLine.trim()) {
-          const indent = targetLine.match(/^\s*/)?.[0] || '';
-          lines[targetIdx] = indent + fixedLine.trim();
-          return lines.join('\n');
-        }
+    try {
+      const prepared = applyFixes(source, findings, {
+        reviewedSource: reviewed?.code,
+        reviewedSourceId: reviewed?.sourceId,
+        language: languageSnapshot,
+      });
+      if (!prepared.applied.length) {
+        return { success: false, status: 'rejected', ...prepared, noValidFixes: true };
       }
-
-      if (searchText && currentCode.includes(searchText)) {
-        return currentCode.replace(searchText, replaceText);
+      if (prepared.applied.length > 10 && !window.confirm(`Are you sure you want to apply all ${prepared.applied.length} fixes at once?`)) {
+        const cancelledItems = prepared.outcomes.applied.map((item) => ({ ...item, status: 'skipped', reason: 'Application was cancelled at the confirmation prompt.' }));
+        return {
+          ...prepared,
+          success: false,
+          status: 'rejected',
+          cancelled: true,
+          applied: [],
+          skipped: [...prepared.skipped, ...cancelledItems],
+          outcomes: { ...prepared.outcomes, applied: [], skipped: [...prepared.outcomes.skipped, ...cancelledItems] },
+        };
       }
+      const transaction = await runFixTransaction({
+        source,
+        language: languageSnapshot,
+        findings,
+        apply: (_source, _findings, options) => applyFixes(_source, _findings, { ...options, language: languageSnapshot }),
+        validateSyntax: async (candidate, selectedLanguage) => {
+          const response = await api.post('/api/validate-syntax', { code: candidate, language: selectedLanguage });
+          return response.data;
+        },
+        isSnapshotCurrent,
+        reviewedSource: reviewed?.code,
+        reviewedSourceId: reviewed?.sourceId,
+        confirmUnvalidated: confirmUnvalidatedFix,
+      });
+      if (!transaction.success) return transaction;
 
-      return currentCode;
-    });
-
-    return true;
+      // Final synchronous guard ensures no editor/language/session mutation slipped in before commit.
+      if (!isSnapshotCurrent()) {
+        return { ...transaction, success: false, status: 'stale', applied: [], error: 'Editor state changed before the fixes could be committed.' };
+      }
+      undoSnapshotRef.current = createUndoSnapshot({ before: source, after: transaction.newCode, language: languageSnapshot, reviewSession: sessionSnapshot });
+      codeRef.current = transaction.newCode;
+      setCanUndo(true);
+      setReviewNeedsRefresh(true);
+      setLastFixValidation(transaction);
+      setCode(transaction.newCode);
+      return transaction;
+    } finally {
+      releaseOperation();
+    }
   };
 
   return (
@@ -280,9 +423,9 @@ const ReviewPage = ({
               <div className="absolute inset-0">
                 <Editor
                   code={code}
-                  setCode={setCode}
+                  setCode={handleEditorCodeChange}
                   language={effectiveLanguage}
-                  bugs={review?.bugs || []}
+                  bugs={review?.findings || review?.bugs || []}
                 />
               </div>
             </div>
@@ -332,9 +475,17 @@ const ReviewPage = ({
               review={review}
               loading={loading}
               error={error}
-              isStale={isStale}
+            requestState={reportIsStale ? 'outdated' : requestState}
+            onCancelReview={() => cancelReview('cancelled')}
+            isStale={reportIsStale}
               selectedLanguage={effectiveLanguage}
               onApplyFix={handleApplyFix}
+              onApplyAllFixes={handleApplyAllFixes}
+              onUndo={handleUndo}
+              canUndo={canUndo}
+              lastFixValidation={lastFixValidation}
+              onReAnalyze={handleReviewClick}
+              onRetry={handleRetry}
             />
           </div>
         </div>

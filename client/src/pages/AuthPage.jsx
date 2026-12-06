@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
+import { API_URL } from '../api/axios';
 
 /**
  * AuthPage — Technical Minimalist Login/Register
@@ -22,10 +23,9 @@ const AuthPage = ({ onAuthSuccess, onBackToLanding }) => {
     setErrorStatus('');
 
     try {
-      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
       const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
       const payload = isLogin ? { email, password } : { name, email, password };
-      const response = await axios.post(`${apiUrl}${endpoint}`, payload);
+      const response = await axios.post(`${API_URL}${endpoint}`, payload);
 
       if (!isLogin) {
         setSuccessMessage('Registration successful. Please sign in to continue.');

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, useInView, AnimatePresence } from 'framer-motion';
+import { motion, useInView } from 'framer-motion';
 import emailjs from '@emailjs/browser';
 
 /* ─── Motion System Constants ────────────────────────────────────────────── */
@@ -1452,7 +1452,7 @@ const Footer = ({ onNavigate }) => (
 );
 
 /* ─── MAIN LANDING PAGE ───────────────────────────────────────────────────── */
-export default function LandingPage({ onGetStarted, onLogin, onHowItWorks, user, onNavigate }) {
+export default function LandingPage({ onGetStarted, user, onNavigate }) {
   const handleNavigate = (page) => {
     if (page === 'review' || page === 'auth') {
       onGetStarted?.();

@@ -8,12 +8,17 @@ build/
 **/dist/
 **/build/
 
-# Environment variables (NEVER commit these)
-.env
-.env.local
-.env.*.local
-**/.env
-**/.env.local
+# Environment variables (keep safe example templates tracked)
+.env*
+!.env.example
+**/.env*
+!**/.env.example
+
+# Local credentials and private keys
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Logs
 *.log
@@ -40,3 +45,9 @@ vite.config.js.timestamp-*
 
 # Coverage
 coverage/
+
+# Temporary syntax-check workspaces and opt-in benchmark output
+debugify-syntax-*
+syntax-timeout-test-*
+syntax-cancel-test-*
+/server/benchmarks/latest-live-report.json

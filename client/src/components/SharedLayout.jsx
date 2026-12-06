@@ -7,8 +7,6 @@ import UnifiedNavbar from './UnifiedNavbar';
  */
 const SharedLayout = ({ children, onNavigate, currentPage, user, onLogout }) => {
   const isAuthPage   = currentPage === 'auth';
-  const isReviewPage = currentPage === 'review';
-
   return (
     <div className={`min-h-screen bg-paper mosaic-bg relative ${isAuthPage ? '' : 'pt-[72px]'}`}>
 

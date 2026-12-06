@@ -1,62 +1,102 @@
-import { useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/axios';
+import { createReviewRequestGate } from '../utils/reviewRequest';
 
-/**
- * Custom hook for handling code review submissions with race-condition protection.
- */
+const requestError = (err) => {
+  if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return null;
+  if (err?.code === 'ECONNABORTED' || err?.code === 'ETIMEDOUT') {
+    return { kind: 'timeout', message: 'The review request timed out. Retry the analysis; your editor contents are unchanged.' };
+  }
+  if (!err?.response) {
+    return { kind: 'network', message: 'Debugify could not reach the review service. Check your connection and retry; your editor contents are unchanged.' };
+  }
+  if (err.response.status === 429) {
+    return { kind: 'rate-limit', message: err.response.data?.error || 'The review service is rate limited. Wait briefly and retry.' };
+  }
+  return {
+    kind: 'provider',
+    message: err.response.data?.error || 'The review service could not complete this analysis. Retry shortly; your editor contents are unchanged.',
+  };
+};
+
 export const useCodeReview = () => {
   const [review, setReview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const activeRequestIdRef = useRef(null);
+  const [requestState, setRequestState] = useState('idle');
+  const requestGateRef = useRef(null);
+  if (!requestGateRef.current) requestGateRef.current = createReviewRequestGate();
+  const mountedRef = useRef(false);
 
-  /**
-   * Submits code to the backend for AI review.
-   */
-  const submitReview = async (code, language, requestId) => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestGateRef.current.cancel();
+    };
+  }, []);
+
+  const cancelReview = useCallback((state = 'cancelled') => {
+    if (!requestGateRef.current.cancel()) return false;
+    if (mountedRef.current) {
+      setLoading(false);
+      setError(null);
+      setRequestState(state === 'outdated' ? 'outdated' : 'cancelled');
+    }
+    return true;
+  }, []);
+
+  const submitReview = useCallback(async (code, language, requestId, isCurrent = () => true) => {
+    // A newer explicit submission supersedes the old transport immediately.
     const currentReqId = requestId || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString());
-    activeRequestIdRef.current = currentReqId;
-
-    setLoading(true);
-    setError(null);
+    const controller = new AbortController();
+    requestGateRef.current.begin(currentReqId, controller);
+    if (mountedRef.current) {
+      setLoading(true);
+      setError(null);
+      setRequestState('analyzing');
+    }
 
     try {
       const response = await api.post('/api/review', {
-        code,
-        language,
-        requestId: currentReqId,
-      });
+        code, language, requestId: currentReqId,
+      }, { signal: controller.signal });
 
-      // Ignore response if a newer request was dispatched while this was in-flight
-      if (activeRequestIdRef.current === currentReqId) {
+      if (!requestGateRef.current.isActive(currentReqId) || controller.signal.aborted || !isCurrent()) {
+        if (requestGateRef.current.isActive(currentReqId) && mountedRef.current) setRequestState('outdated');
+        return null;
+      }
+      if (mountedRef.current) {
         setReview(response.data);
-        return response.data;
+        setRequestState('completed');
       }
-      return null;
+      return response.data;
     } catch (err) {
-      if (activeRequestIdRef.current === currentReqId) {
-        console.error('[CodeReview Hook Error]:', err);
-        setError(err.response?.data?.error || 'Something went wrong during analysis. Please try again.');
+      if (!requestGateRef.current.isActive(currentReqId) || !mountedRef.current) return null;
+      if (controller.signal.aborted || err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+        setRequestState('cancelled');
+        return null;
       }
+      const classified = requestError(err);
+      setError(classified);
+      setRequestState('failed');
       return null;
     } finally {
-      if (activeRequestIdRef.current === currentReqId) {
-        setLoading(false);
+      if (requestGateRef.current.finish(currentReqId)) {
+        if (mountedRef.current) setLoading(false);
       }
     }
-  };
+  }, []);
 
-  const clearReview = () => {
-    activeRequestIdRef.current = null;
-    setReview(null);
-    setError(null);
-  };
+  const clearReview = useCallback(() => {
+    requestGateRef.current.cancel();
+    if (mountedRef.current) {
+      setReview(null);
+      setError(null);
+      setLoading(false);
+      setRequestState('idle');
+    }
+  }, []);
 
-  return {
-    review,
-    loading,
-    error,
-    submitReview,
-    clearReview,
-  };
+  return { review, loading, error, requestState, submitReview, cancelReview, clearReview };
 };

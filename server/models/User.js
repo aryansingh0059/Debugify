@@ -14,7 +14,9 @@ const UserSchema = new mongoose.Schema({
     type: String,
     required: [true, "Please add an email"],
     unique: true,
-    match: [/^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/, "Please add a valid email"],
+    match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Please add a valid email"],
+    lowercase: true,
+    trim: true,
   },
   password: {
     type: String,
@@ -45,11 +47,9 @@ const UserSchema = new mongoose.Schema({
   },
 });
 
-// Encrypt password using bcrypt before saving
-UserSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) {
-    next();
-  }
+// Hash passwords with bcrypt before saving. The plaintext is never selected by default.
+UserSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
 });
